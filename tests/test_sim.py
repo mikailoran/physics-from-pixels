@@ -9,9 +9,12 @@ from pfp.config import Config, LaunchConfig, SimConfig, load_config
 from pfp.sim import (
     MIN_GROUND_CLEARANCE,
     STANDARD_GRAVITY,
+    GroundTruth,
     SimulationError,
     build_mjcf,
     frame_times,
+    gt_from_dict,
+    gt_to_dict,
     load_gt,
     save_gt,
     simulate,
@@ -107,3 +110,33 @@ def test_gt_json_round_trip_is_exact(cfg: Config, tmp_path: Path) -> None:
     for field in ("frame_times", "positions", "launch_position", "launch_velocity", "gravity"):
         np.testing.assert_array_equal(getattr(back, field), getattr(gt, field))
     assert (back.timestep, back.fps) == (gt.timestep, gt.fps)
+
+
+def test_gt_arrays_are_read_only(cfg: Config) -> None:
+    gt = simulate(with_sim(cfg, duration=0.1))
+    with pytest.raises(ValueError, match="read-only"):
+        gt.positions[0, 0] = 1.0
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [("positions", [[0.0, 0.0, 1.0]]), ("gravity", [0.0, -9.81]), ("frame_times", [[0.0]])],
+)
+def test_inconsistent_gt_rejected(cfg: Config, field: str, value: object) -> None:
+    d = gt_to_dict(simulate(with_sim(cfg, duration=0.1)))
+    d[field] = value
+    with pytest.raises(ValueError, match="GroundTruth"):
+        gt_from_dict(d)
+
+
+def test_ground_truth_direct_construction_checks_lengths() -> None:
+    with pytest.raises(ValueError, match=r"positions must have shape \(2, 3\)"):
+        GroundTruth(
+            frame_times=np.array([0.0, 0.1]),
+            positions=np.zeros((3, 3)),
+            launch_position=np.zeros(3),
+            launch_velocity=np.zeros(3),
+            gravity=np.array(STANDARD_GRAVITY),
+            timestep=0.001,
+            fps=10.0,
+        )

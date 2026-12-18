@@ -19,6 +19,7 @@ import numpy as np
 import numpy.typing as npt
 
 from pfp.config import BallConfig, Config, LaunchConfig, frame_count
+from pfp.storage import atomic_write_text
 
 FloatArray = npt.NDArray[np.float64]
 
@@ -34,6 +35,13 @@ class SimulationError(ValueError):
     """Raised when the configured toss violates the simulation's assumptions."""
 
 
+def _frozen(a: npt.ArrayLike) -> FloatArray:
+    """Return a read-only float64 copy of ``a``."""
+    out = np.array(a, dtype=np.float64)
+    out.setflags(write=False)
+    return out
+
+
 @dataclass(frozen=True, eq=False)
 class GroundTruth:
     """Exact ball trajectory sampled at the camera frame times, world frame."""
@@ -45,6 +53,28 @@ class GroundTruth:
     gravity: FloatArray  #: (3,) m/s^2
     timestep: float  #: s, configured integration step (upper bound on substeps)
     fps: float  #: camera frame rate the samples were taken at
+
+    def __post_init__(self) -> None:
+        """Store read-only copies of the arrays and check their shapes agree.
+
+        Raises
+        ------
+        ValueError
+            If an array has the wrong shape or positions and frame times differ in length.
+        """
+        n = np.shape(self.frame_times)[0] if np.ndim(self.frame_times) == 1 else -1
+        shapes = {
+            "frame_times": (n,),
+            "positions": (n, 3),
+            "launch_position": (3,),
+            "launch_velocity": (3,),
+            "gravity": (3,),
+        }
+        for field, shape in shapes.items():
+            value = _frozen(getattr(self, field))
+            if n < 0 or value.shape != shape:
+                raise ValueError(f"GroundTruth.{field} must have shape {shape}, got {value.shape}")
+            object.__setattr__(self, field, value)
 
 
 def build_mjcf(ball: BallConfig, launch: LaunchConfig, timestep: float) -> str:
@@ -149,7 +179,7 @@ def gt_from_dict(d: dict[str, Any]) -> GroundTruth:
     """Rebuild a `GroundTruth` from the ``gt.json`` form; floats round-trip exactly."""
     return GroundTruth(
         frame_times=np.array(d["frame_times"], dtype=np.float64),
-        positions=np.array(d["positions"], dtype=np.float64).reshape(-1, 3),
+        positions=np.array(d["positions"], dtype=np.float64),
         launch_position=np.array(d["launch"]["position"], dtype=np.float64),
         launch_velocity=np.array(d["launch"]["velocity"], dtype=np.float64),
         gravity=np.array(d["gravity"], dtype=np.float64),
@@ -159,11 +189,16 @@ def gt_from_dict(d: dict[str, Any]) -> GroundTruth:
 
 
 def save_gt(gt: GroundTruth, path: Path) -> None:
-    """Write ground truth to ``path`` as JSON."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(gt_to_dict(gt), indent=1) + "\n", encoding="utf-8")
+    """Write ground truth to ``path`` as JSON, atomically."""
+    atomic_write_text(path, json.dumps(gt_to_dict(gt), indent=1) + "\n")
 
 
 def load_gt(path: Path) -> GroundTruth:
-    """Read ground truth written by `save_gt`."""
+    """Read ground truth written by `save_gt`.
+
+    Raises
+    ------
+    ValueError
+        If the file is not valid JSON or its arrays have inconsistent shapes.
+    """
     return gt_from_dict(json.loads(path.read_text(encoding="utf-8")))
