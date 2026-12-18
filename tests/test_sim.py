@@ -1,10 +1,12 @@
 import dataclasses
+from collections.abc import Callable
 from pathlib import Path
 
 import mujoco
 import numpy as np
 import pytest
 
+from pfp import sim
 from pfp.config import Config, LaunchConfig, SimConfig, load_config
 from pfp.sim import (
     MIN_GROUND_CLEARANCE,
@@ -16,7 +18,9 @@ from pfp.sim import (
     gt_from_dict,
     gt_to_dict,
     load_gt,
+    load_or_simulate,
     save_gt,
+    sim_cache_key,
     simulate,
 )
 
@@ -140,3 +144,93 @@ def test_ground_truth_direct_construction_checks_lengths() -> None:
             timestep=0.001,
             fps=10.0,
         )
+
+
+@pytest.fixture
+def small(cfg: Config) -> Config:
+    """A short toss that simulates in milliseconds."""
+    return with_sim(cfg, duration=0.1)
+
+
+def test_cache_reuses_gt_when_inputs_unchanged(small: Config, tmp_path: Path) -> None:
+    path = tmp_path / "gt.json"
+    first = load_or_simulate(small, path)
+    stamp = path.stat().st_mtime_ns
+    second = load_or_simulate(small, path)
+    assert (first.reused, second.reused) == (False, True)
+    assert path.stat().st_mtime_ns == stamp
+    np.testing.assert_array_equal(second.gt.positions, first.gt.positions)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda c: dataclasses.replace(c, launch=dataclasses.replace(c.launch, velocity=(2, 0, 4))),
+        lambda c: dataclasses.replace(c, ball=dataclasses.replace(c.ball, radius=0.04)),
+        lambda c: dataclasses.replace(c, cameras=dataclasses.replace(c.cameras, fps=50.0)),
+        lambda c: with_sim(c, timestep=0.001),
+    ],
+)
+def test_cache_recomputes_when_a_relevant_input_changes(
+    small: Config, tmp_path: Path, change: Callable[[Config], Config]
+) -> None:
+    path = tmp_path / "gt.json"
+    load_or_simulate(small, path)
+    assert not load_or_simulate(change(small), path).reused
+    assert load_or_simulate(change(small), path).reused
+
+
+def test_cache_ignores_irrelevant_inputs(small: Config, tmp_path: Path) -> None:
+    path = tmp_path / "gt.json"
+    load_or_simulate(small, path)
+    recoloured = dataclasses.replace(
+        small, ball=dataclasses.replace(small.ball, color_rgb=(0, 1, 0))
+    )
+    respp = dataclasses.replace(small, render=dataclasses.replace(small.render, spp=1))
+    assert load_or_simulate(recoloured, path).reused
+    assert load_or_simulate(respp, path).reused
+
+
+def test_cache_force_and_corrupt_file_recompute(small: Config, tmp_path: Path) -> None:
+    path = tmp_path / "gt.json"
+    load_or_simulate(small, path)
+    assert not load_or_simulate(small, path, force=True).reused
+    path.write_text('{"frame_times": [0.0')
+    assert not load_or_simulate(small, path).reused
+    assert load_or_simulate(small, path).reused
+
+
+def test_cache_does_not_skip_clearance_check(small: Config, tmp_path: Path) -> None:
+    path = tmp_path / "gt.json"
+    load_or_simulate(small, path)
+    too_low = dataclasses.replace(
+        small, launch=dataclasses.replace(small.launch, position=(0, 0, 0.055))
+    )
+    with pytest.raises(SimulationError):
+        load_or_simulate(too_low, path)
+
+
+def test_cache_key_ignores_int_vs_float(small: Config) -> None:
+    as_ints = dataclasses.replace(
+        small,
+        launch=dataclasses.replace(small.launch, velocity=(2, 0, 4)),  # type: ignore[arg-type]
+    )
+    as_floats = dataclasses.replace(
+        small, launch=dataclasses.replace(small.launch, velocity=(2.0, 0.0, 4.0))
+    )
+    assert sim_cache_key(as_ints) == sim_cache_key(as_floats)
+
+
+def test_cache_key_covers_simulation_constants(
+    small: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    before = sim_cache_key(small)
+    monkeypatch.setattr(sim, "MIN_GROUND_CLEARANCE", 0.05)
+    assert sim_cache_key(small) != before
+
+
+def test_unreadable_cache_file_recomputes(small: Config, tmp_path: Path) -> None:
+    path = tmp_path / "gt.json"
+    path.mkdir()  # a directory where the file should be: reading raises IsADirectoryError
+    with pytest.raises(IsADirectoryError):
+        load_or_simulate(small, path)  # the read is tolerated; the atomic save then fails loudly

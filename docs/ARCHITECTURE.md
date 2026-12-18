@@ -27,6 +27,14 @@ Choices made where SPEC.md was ambiguous, contradictory, or not implementable as
   staying at least radius + 1 cm, i.e. a 1 cm air gap, checked at every substep up to
   `sim.duration`.
 
+### Stage caching (project-owner requirement, beyond SPEC)
+- Simulation and rendering are not recomputed when their inputs are unchanged. Each cached
+  output stores a SHA-256 **content key** of exactly the inputs that affect it (config values,
+  relevant code constants, library versions, a per-stage version number).
+- `gt.json` carries its key; `load_or_simulate` reuses it only on an exact match and
+  re-simulates on any change, on `--force`, or when the file is unreadable. Ball colour, for
+  example, is not part of the simulation key.
+
 ### Licence audit
 - The audit (`tests/test_licenses.py`) checks each package's *declared* licence: its SPDX
   expression, else its trove classifiers, else its `License` metadata field. Every part must

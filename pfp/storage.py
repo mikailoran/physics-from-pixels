@@ -1,10 +1,33 @@
-"""Crash-safe file writes for pipeline outputs."""
+"""Crash-safe file writes and content keys for cached pipeline stages.
+
+A stage stores the content key of its inputs next to its output; a later run reuses the output
+only when the key of its current inputs is identical.
+"""
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import tempfile
 from pathlib import Path
+from typing import Any
+
+
+def content_key(payload: Any) -> str:
+    """Return the SHA-256 hex digest of ``payload``'s canonical JSON form.
+
+    ``payload`` must be JSON-serialisable (dicts, lists, tuples, str, int, finite float). Keys
+    are sorted and floats written in shortest round-trip form, so equal inputs give equal keys
+    in every process.
+
+    Raises
+    ------
+    ValueError
+        If ``payload`` contains NaN or infinity.
+    """
+    text = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def atomic_write_bytes(path: Path, data: bytes) -> None:
