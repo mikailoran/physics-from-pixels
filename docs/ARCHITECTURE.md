@@ -92,7 +92,8 @@ removed. `--force` ignores both caches. Details are under "Stage caching" below.
 1. Copy `configs/toss_basic.yaml` to `configs/<new>.yaml` and give it a new `name`.
 2. Change the scene: ball, launch, simulation length, cameras (at least two, unique names),
    rendering, sensor noise and detection settings. Every field is required; unknown or
-   duplicate fields are rejected, and units are in the comments of the default config.
+   duplicate fields are rejected. Each field's unit and frame is documented on the matching
+   dataclass in `pfp/config.py`.
 3. Run `python -m pfp.run_demo --config configs/<new>.yaml --quick` first, then without
    `--quick`.
 
@@ -148,8 +149,8 @@ Choices made where SPEC.md was ambiguous, contradictory, or not implementable as
 
 ### Rendering
 - **Background by compositing, not by the ambient emitter.** SPEC §6.4 says the constant
-  ambient emitter also gives the grey background, but the config sets `render.ambient` (0.15)
-  and `render.background_rgb` (0.5) separately. Emitters are hidden from camera rays, Mitsuba's
+  ambient emitter also gives the grey background, but the config sets `render.ambient` and
+  `render.background_rgb` separately. Emitters are hidden from camera rays, Mitsuba's
   alpha channel gives geometry coverage, and `background_rgb` is composited behind it in linear
   RGB, so the ambient level only lights the scene.
 - Config colours (`color_rgb`, `background_rgb`) are linear RGB; frames are 8-bit sRGB PNGs.
