@@ -86,6 +86,7 @@ def test_select_variant_falls_back_when_setting_fails(monkeypatch: pytest.Monkey
     real_set_variant = mi.set_variant
 
     def fake_set_variant(name: str) -> None:
+        """Fail for LLVM variants, as on a machine without libLLVM."""
         if name.startswith("llvm"):
             raise ImportError("libLLVM not found")
         real_set_variant(name)

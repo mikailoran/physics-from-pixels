@@ -64,9 +64,9 @@ def frame_seed(seed: int, cam_index: int, frame_index: int) -> int:
 def scene_dict(
     config: Config, cam_index: int, ball_center: npt.ArrayLike, seed: int
 ) -> dict[str, Any]:
-    """Build the Mitsuba scene dict for one camera with the ball centred at ``ball_center`` (m).
+    """Build the Mitsuba scene dict for one camera with the ball centred at ``ball_center``.
 
-    Requires a Mitsuba variant to be set.
+    ``ball_center`` is in world coordinates (m). Requires a Mitsuba variant to be set.
     """
     import mitsuba as mi
 
@@ -126,8 +126,9 @@ def render_frame(
 ) -> ImageU8:
     """Render frame ``frame_index`` of camera ``cam_index`` as an (H, W, 3) 8-bit sRGB image.
 
-    The sampler seed derives from (config seed, camera index, frame index), so the result is
-    reproducible. Requires a Mitsuba variant to be set (see `select_variant`).
+    ``ball_center`` is the ball centre in world coordinates (m). The sampler seed derives from
+    (config seed, camera index, frame index), so the result is reproducible. Requires a Mitsuba
+    variant to be set (see `select_variant`).
     """
     seed = frame_seed(config.seed, cam_index, frame_index)
     rgba = render_linear(scene_dict(config, cam_index, ball_center, seed), seed)
