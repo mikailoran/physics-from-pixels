@@ -7,8 +7,10 @@ truth equals the analytic parabola to rounding error.
 
 from __future__ import annotations
 
+import dataclasses
 import itertools
 import json
+import logging
 import math
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,7 +21,9 @@ import numpy as np
 import numpy.typing as npt
 
 from pfp.config import BallConfig, Config, LaunchConfig, frame_count
-from pfp.storage import atomic_write_text
+from pfp.storage import atomic_write_text, content_key
+
+logger = logging.getLogger(__name__)
 
 FloatArray = npt.NDArray[np.float64]
 
@@ -29,6 +33,7 @@ INTEGRATOR = "RK4"
 GROUND_HALF_SIZE = 20.0  #: m, half side of the (visual only) ground plane
 FRAME_SAMPLING = "exact: each frame interval integrated in equal substeps <= sim.timestep"
 _TIME_TOLERANCE = 1e-9  #: s
+SIM_CACHE_VERSION = 1  #: bump when `simulate` output changes for identical inputs
 
 
 class SimulationError(ValueError):
@@ -157,6 +162,58 @@ def simulate(config: Config) -> GroundTruth:
     )
 
 
+@dataclass(frozen=True)
+class SimOutcome:
+    """Ground truth for a run and whether it came from a cached ``gt.json``."""
+
+    gt: GroundTruth
+    reused: bool  #: True when gt.json was reused instead of simulating
+
+
+def sim_cache_key(config: Config) -> str:
+    """Return the content key of every input that can change ``gt.json`` or the clearance check.
+
+    Ball colour, cameras other than their frame rate, rendering and later stages are excluded.
+    """
+    return content_key(
+        {
+            "version": SIM_CACHE_VERSION,
+            "mujoco": mujoco.__version__,
+            "ball": {"radius": config.ball.radius, "mass": config.ball.mass},
+            "launch": dataclasses.asdict(config.launch),
+            "sim": dataclasses.asdict(config.sim),
+            "fps": config.cameras.fps,
+            "gravity": STANDARD_GRAVITY,
+        }
+    )
+
+
+def load_or_simulate(config: Config, path: Path, *, force: bool = False) -> SimOutcome:
+    """Return ground truth from ``path`` when its cache key matches ``config``, else simulate.
+
+    A fresh simulation is saved to ``path`` with its key. A missing, unreadable or mismatched
+    file is replaced; ``force`` always re-simulates.
+
+    Raises
+    ------
+    SimulationError
+        From `simulate`, when the configured toss is invalid.
+    """
+    key = sim_cache_key(config)
+    if not force and path.exists():
+        try:
+            stored = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(stored, dict) and stored.get("cache_key") == key:
+                logger.info("Reusing ground truth from %s (inputs unchanged)", path)
+                return SimOutcome(gt=gt_from_dict(stored), reused=True)
+        except (ValueError, KeyError, TypeError) as exc:
+            logger.warning("Ignoring unreadable %s: %s", path, exc)
+    logger.info("Simulating toss (%s)", "forced" if force else "inputs changed or no cache")
+    gt = simulate(config)
+    save_gt(gt, path, cache_key=key)
+    return SimOutcome(gt=gt, reused=False)
+
+
 def gt_to_dict(gt: GroundTruth) -> dict[str, Any]:
     """Return the JSON-serialisable form written to ``gt.json``."""
     return {
@@ -188,9 +245,12 @@ def gt_from_dict(d: dict[str, Any]) -> GroundTruth:
     )
 
 
-def save_gt(gt: GroundTruth, path: Path) -> None:
-    """Write ground truth to ``path`` as JSON, atomically."""
-    atomic_write_text(path, json.dumps(gt_to_dict(gt), indent=1) + "\n")
+def save_gt(gt: GroundTruth, path: Path, *, cache_key: str | None = None) -> None:
+    """Write ground truth to ``path`` as JSON, atomically, with an optional cache key."""
+    d = gt_to_dict(gt)
+    if cache_key is not None:
+        d["cache_key"] = cache_key
+    atomic_write_text(path, json.dumps(d, indent=1) + "\n")
 
 
 def load_gt(path: Path) -> GroundTruth:
