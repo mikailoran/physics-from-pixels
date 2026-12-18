@@ -53,6 +53,7 @@ class Check:
 
     name: str
     value: float
+    comparison: str  #: how value must relate to limit: "<", ">=" or "=="
     limit: float
     passed: bool
 
@@ -64,6 +65,9 @@ class Summary:
     n_frames: int
     position_error_rms_mm: float  #: triangulated vs GT ball centre, 3D
     position_error_max_mm: float
+    p0: tuple[float, float, float]  #: identified position at t = 0 (m, world)
+    v0: tuple[float, float, float]  #: identified velocity at t = 0 (m/s)
+    a: tuple[float, float, float]  #: identified acceleration (m/s^2)
     g_est: float  #: |a| (m/s^2)
     g_true: float  #: |gravity| used by the simulation (m/s^2)
     g_rel_error_pct: float
@@ -114,6 +118,11 @@ def _max(values: FloatArray) -> float:
     """Return the largest finite entry; NaN if there are none."""
     finite = values[np.isfinite(values)]
     return float(finite.max()) if finite.size else math.nan
+
+
+def _vector(values: FloatArray) -> tuple[float, float, float]:
+    """Return a 3-vector as a tuple of Python floats."""
+    return (float(values[0]), float(values[1]), float(values[2]))
 
 
 def _camera_metrics(
@@ -175,26 +184,30 @@ def evaluate(
         Check(
             "camera rays match Mitsuba (rad)",
             camera_ray_error_rad,
+            "<",
             MAX_CAMERA_RAY_ERROR_RAD,
             camera_ray_error_rad < MAX_CAMERA_RAY_ERROR_RAD,
         ),
-        Check("ball outside an image (frames)", float(outside), 0.0, outside == 0),
+        Check("ball outside an image (frames)", float(outside), "==", 0.0, outside == 0),
         Check(
             "detection rate (min over cameras)",
             min_rate,
+            ">=",
             MIN_DETECTION_RATE,
             min_rate >= MIN_DETECTION_RATE,
         ),
         Check(
             "3D RMS error (mm)",
             position_rms,
+            "<",
             MAX_POSITION_RMS_MM,
             position_rms < MAX_POSITION_RMS_MM,
         ),
-        Check("g relative error (%)", g_rel, MAX_G_REL_ERROR_PCT, g_rel < MAX_G_REL_ERROR_PCT),
+        Check("g relative error (%)", g_rel, "<", MAX_G_REL_ERROR_PCT, g_rel < MAX_G_REL_ERROR_PCT),
         Check(
             "angle of a to -z (deg)",
             fit.angle_to_down_deg,
+            "<",
             MAX_ANGLE_TO_DOWN_DEG,
             fit.angle_to_down_deg < MAX_ANGLE_TO_DOWN_DEG,
         ),
@@ -203,6 +216,9 @@ def evaluate(
         n_frames=n_frames,
         position_error_rms_mm=position_rms,
         position_error_max_mm=_max(errors_mm),
+        p0=_vector(fit.p0),
+        v0=_vector(fit.v0),
+        a=_vector(fit.a),
         g_est=fit.g_est,
         g_true=g_true,
         g_rel_error_pct=g_rel,

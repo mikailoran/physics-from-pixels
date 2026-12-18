@@ -179,6 +179,9 @@ def test_summary_json_is_strict_and_complete(
     assert data["passed"] is True
     assert [c["name"] for c in data["cameras"]] == [cam.name for cam in cameras]
     assert {c["name"] for c in data["checks"]} >= {"3D RMS error (mm)", "g relative error (%)"}
+    assert data["a"] == pytest.approx([0.0, 0.0, -9.81], abs=1e-9)
+    assert data["v0"] == pytest.approx(list(gt.launch_velocity), abs=1e-9)
+    assert {c["comparison"] for c in data["checks"]} == {"<", ">=", "=="}
 
 
 def test_rejects_triangulation_of_wrong_length(
