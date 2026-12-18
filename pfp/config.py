@@ -25,7 +25,7 @@ MIN_FRAMES = 3  # a constant-acceleration fit has 3 unknowns per axis
 SUPPORTED_INTEGRATORS = ("direct", "path")
 _NAME_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
 _YAML_EXPONENT_STRING = re.compile(r"[-+]?(\d+\.?\d*|\.\d+)[eE][-+]?\d+")
-_PARALLEL_TOLERANCE = 1e-9
+_PARALLEL_TOLERANCE = 1e-6  # min sine between up and view direction, keeps R well conditioned
 _FRAME_TIME_TOLERANCE = 1e-9  # s, absorbs rounding in duration * fps
 
 
