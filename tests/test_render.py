@@ -1,17 +1,24 @@
 import dataclasses
+import json
 from pathlib import Path
 
 import numpy as np
 import pytest
 
+from pfp import render
 from pfp.cameras import Camera
 from pfp.config import Config, load_config
 from pfp.render import (
+    FRAME_KEYS_FILE,
+    frame_cache_key,
     frame_seed,
     linear_to_srgb8,
+    render_all,
     render_frame,
+    scene_dict,
     select_variant,
 )
+from pfp.storage import read_png
 
 DEFAULT_CONFIG = Path(__file__).parents[1] / "configs" / "toss_basic.yaml"
 
@@ -95,3 +102,140 @@ def test_select_variant_falls_back_when_setting_fails(monkeypatch: pytest.Monkey
     assert select_variant(["llvm_ad_rgb", "scalar_rgb"]) == "scalar_rgb"
     with pytest.raises(RuntimeError, match="llvm_ad_rgb: libLLVM not found"):
         select_variant(["llvm_ad_rgb"])
+
+
+POSITIONS = np.array([[1.0, 0.0, 1.5], [1.1, 0.0, 1.6], [1.2, 0.0, 1.6]])
+
+
+@pytest.fixture(scope="module")
+def tiny_cfg(small_cfg: Config) -> Config:
+    """Default config at 32x24 px and 1 spp: enough to exercise the frame cache."""
+    cameras = dataclasses.replace(small_cfg.cameras, resolution=(32, 24))
+    render_cfg = dataclasses.replace(small_cfg.render, spp=1)
+    return dataclasses.replace(small_cfg, cameras=cameras, render=render_cfg)
+
+
+def with_camera(cfg: Config, index: int, **changes: object) -> Config:
+    """Copy of ``cfg`` with some fields of camera ``index`` replaced."""
+    cams = list(cfg.cameras.cameras)
+    cams[index] = dataclasses.replace(cams[index], **changes)
+    return dataclasses.replace(cfg, cameras=dataclasses.replace(cfg.cameras, cameras=tuple(cams)))
+
+
+def mtimes(paths: tuple[tuple[Path, ...], ...]) -> list[int]:
+    """Modification times (ns) of every frame file."""
+    return [p.stat().st_mtime_ns for cam in paths for p in cam]
+
+
+def key_for(cfg: Config, cam_index: int = 0, frame_index: int = 0) -> str:
+    """Cache key of one frame of ``cfg`` at the first test position."""
+    seed = frame_seed(cfg.seed, cam_index, frame_index)
+    scene = scene_dict(cfg, cam_index, POSITIONS[frame_index], seed)
+    return frame_cache_key(scene, cfg.render.background_rgb)
+
+
+def test_frame_key_treats_int_and_float_alike(tiny_cfg: Config) -> None:
+    select_variant(["scalar_rgb"])
+    whole = with_camera(tiny_cfg, 0, fov_deg=50)
+    assert key_for(whole) == key_for(with_camera(tiny_cfg, 0, fov_deg=50.0))
+    assert key_for(whole) != key_for(with_camera(tiny_cfg, 0, fov_deg=50.5))
+
+
+def test_frame_key_covers_constants_and_background(
+    tiny_cfg: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    select_variant(["scalar_rgb"])
+    base = key_for(tiny_cfg)
+    assert key_for(tiny_cfg, frame_index=1) != base
+    assert key_for(tiny_cfg, cam_index=1) != base
+    grey = dataclasses.replace(tiny_cfg.render, background_rgb=(0.4, 0.4, 0.4))
+    assert key_for(dataclasses.replace(tiny_cfg, render=grey)) != base
+    monkeypatch.setattr(render, "RENDER_CACHE_VERSION", render.RENDER_CACHE_VERSION + 1)
+    assert key_for(tiny_cfg) != base
+    monkeypatch.undo()
+    monkeypatch.setattr(render, "GROUND_ALBEDO", 0.25)
+    assert key_for(tiny_cfg) != base
+
+
+def test_frame_key_rejects_unknown_scene_values() -> None:
+    with pytest.raises(TypeError, match="object"):
+        frame_cache_key({"thing": object()}, (0.5, 0.5, 0.5))
+
+
+def test_frame_key_depends_on_variant(tiny_cfg: Config) -> None:
+    import mitsuba as mi
+
+    if "llvm_ad_rgb" not in mi.variants():
+        pytest.skip("llvm_ad_rgb not built")
+    select_variant(["scalar_rgb"])
+    scalar = key_for(tiny_cfg)
+    try:
+        select_variant(["llvm_ad_rgb"])
+    except RuntimeError:
+        pytest.skip("llvm_ad_rgb unusable here")
+    assert key_for(tiny_cfg) != scalar
+
+
+@pytest.mark.render
+def test_render_all_writes_frames_then_reuses_them(tiny_cfg: Config, tmp_path: Path) -> None:
+    select_variant(tiny_cfg.render.variants)
+    first = render_all(tiny_cfg, POSITIONS, tmp_path)
+    assert (first.rendered, first.reused) == (6, 0)
+    names = [c.name for c in tiny_cfg.cameras.cameras]
+    assert first.frame_paths == tuple(
+        tuple(tmp_path / n / f"{k:05d}.png" for k in range(3)) for n in names
+    )
+    assert read_png(first.frame_paths[1][2]).shape == (24, 32, 3)
+    keys = json.loads((tmp_path / names[0] / FRAME_KEYS_FILE).read_text())
+    assert sorted(keys) == ["00000.png", "00001.png", "00002.png"]
+
+    before = mtimes(first.frame_paths)
+    again = render_all(tiny_cfg, POSITIONS, tmp_path)
+    assert (again.rendered, again.reused) == (0, 6)
+    assert again.frame_paths == first.frame_paths
+    assert mtimes(first.frame_paths) == before
+
+
+@pytest.mark.render
+def test_render_all_rerenders_only_what_changed(tiny_cfg: Config, tmp_path: Path) -> None:
+    select_variant(tiny_cfg.render.variants)
+    render_all(tiny_cfg, POSITIONS, tmp_path)
+    moved_cam = with_camera(tiny_cfg, 1, fov_deg=tiny_cfg.cameras.cameras[1].fov_deg + 1.0)
+    assert render_all(moved_cam, POSITIONS, tmp_path).rendered == 3
+    assert render_all(tiny_cfg, POSITIONS, tmp_path).rendered == 3
+
+    moved_ball = POSITIONS.copy()
+    moved_ball[1, 2] += 0.01
+    assert render_all(tiny_cfg, moved_ball, tmp_path).rendered == 2
+    assert render_all(tiny_cfg, moved_ball, tmp_path, force=True).rendered == 6
+
+
+@pytest.mark.render
+def test_render_all_recovers_missing_frames_and_bad_keys(tiny_cfg: Config, tmp_path: Path) -> None:
+    select_variant(tiny_cfg.render.variants)
+    first = render_all(tiny_cfg, POSITIONS, tmp_path)
+    first.frame_paths[0][1].unlink()
+    assert render_all(tiny_cfg, POSITIONS, tmp_path).rendered == 1
+    keys_file = first.frame_paths[1][0].parent / FRAME_KEYS_FILE
+    for garbage in ["{not json", "[1, 2]", '{"00000.png": 5}']:
+        keys_file.write_text(garbage)
+        assert render_all(tiny_cfg, POSITIONS, tmp_path).rendered == 3
+
+
+@pytest.mark.render
+def test_render_all_removes_frames_beyond_the_run(tiny_cfg: Config, tmp_path: Path) -> None:
+    select_variant(tiny_cfg.render.variants)
+    first = render_all(tiny_cfg, POSITIONS, tmp_path)
+    cam_dir = first.frame_paths[0][0].parent
+    (cam_dir / "notes.png").write_bytes(b"kept: not a frame name")
+    shorter = render_all(tiny_cfg, POSITIONS[:2], tmp_path)
+    assert (shorter.rendered, shorter.reused) == (0, 4)
+    for cam in first.frame_paths:
+        assert not cam[2].exists() and cam[1].exists()
+        assert "00002.png" not in json.loads((cam[0].parent / FRAME_KEYS_FILE).read_text())
+    assert (cam_dir / "notes.png").exists()
+
+
+def test_render_all_rejects_bad_positions(tiny_cfg: Config, tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match=r"shape \(N, 3\)"):
+        render_all(tiny_cfg, np.zeros((3, 2)), tmp_path)

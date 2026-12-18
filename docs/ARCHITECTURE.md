@@ -34,6 +34,12 @@ Choices made where SPEC.md was ambiguous, contradictory, or not implementable as
 - `gt.json` carries its key; `load_or_simulate` reuses it only on an exact match and
   re-simulates on any change, on `--force`, or when the file is unreadable. Ball colour, for
   example, is not part of the simulation key.
+- **Frames** (stricter than SPEC §6.4's "skip frames whose PNG already exists"): each
+  `frames/<camera>/keys.json` maps a frame file to the key of its whole Mitsuba scene dict
+  (camera, film, sampler seed, ball, ground, lights, integrator) plus background colour,
+  Mitsuba version and variant, and `RENDER_CACHE_VERSION`. A frame is skipped only if its PNG
+  exists and its key matches. The PNG is written before its key, so an interrupted run resumes
+  safely. Frames numbered beyond the current run, left by a longer earlier run, are deleted.
 
 ### Rendering
 - **Background by compositing, not by the ambient emitter.** SPEC §6.4 says the constant
