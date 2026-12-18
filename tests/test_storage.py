@@ -1,9 +1,10 @@
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from pfp import storage
-from pfp.storage import atomic_write_bytes, atomic_write_text, content_key
+from pfp.storage import atomic_write_bytes, atomic_write_text, content_key, read_png, write_png
 
 
 def test_atomic_write_creates_parents_and_replaces(tmp_path: Path) -> None:
@@ -44,3 +45,26 @@ def test_content_key_is_canonical_and_stable() -> None:
 def test_content_key_rejects_nan() -> None:
     with pytest.raises(ValueError, match="Out of range float"):
         content_key({"x": float("nan")})
+
+
+def test_png_round_trip_is_exact(tmp_path: Path) -> None:
+    rng = np.random.default_rng(0)
+    image = rng.integers(0, 256, (5, 7, 3), dtype=np.uint8)
+    path = tmp_path / "f" / "00001.png"
+    write_png(path, image)
+    np.testing.assert_array_equal(read_png(path), image)
+    assert [p.name for p in path.parent.iterdir()] == ["00001.png"]
+
+
+@pytest.mark.parametrize("bad", [np.zeros((4, 4), np.uint8), np.zeros((4, 4, 3), np.float32)])
+def test_write_png_rejects_non_rgb8(tmp_path: Path, bad: np.ndarray) -> None:
+    with pytest.raises(ValueError, match="uint8 image"):
+        write_png(tmp_path / "x.png", bad)
+
+
+def test_read_png_rejects_non_rgb(tmp_path: Path) -> None:
+    import mitsuba as mi
+
+    mi.Bitmap(np.zeros((3, 3, 4), np.uint8)).write(str(tmp_path / "rgba.png"))
+    with pytest.raises(ValueError, match="expected 8-bit RGB"):
+        read_png(tmp_path / "rgba.png")
