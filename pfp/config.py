@@ -443,14 +443,21 @@ _UniqueKeyLoader.add_constructor(
 )
 
 
+def parse_config_yaml(text: str, source: str = "<config>") -> Config:
+    """Parse YAML config text and validate it; see `parse_config` for the errors raised.
+
+    ``source`` names the text in error messages, usually its file path.
+    """
+    try:
+        data = yaml.load(text, Loader=_UniqueKeyLoader)  # safe: SafeLoader subclass
+    except yaml.YAMLError as exc:
+        raise ConfigError(f"{source}: invalid YAML: {exc}") from exc
+    return parse_config(data)
+
+
 def load_config(path: str | Path) -> Config:
     """Read a YAML config file and validate it; see `parse_config` for the errors raised."""
-    with Path(path).open(encoding="utf-8") as f:
-        try:
-            data = yaml.load(f, Loader=_UniqueKeyLoader)  # safe: SafeLoader subclass
-        except yaml.YAMLError as exc:
-            raise ConfigError(f"{path}: invalid YAML: {exc}") from exc
-    return parse_config(data)
+    return parse_config_yaml(Path(path).read_text(encoding="utf-8"), str(path))
 
 
 def apply_quick(config: Config) -> Config:
