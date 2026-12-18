@@ -9,7 +9,9 @@ all channels alike, so it barely changes membership.
 Pixels with membership >= `MASK_THRESHOLD` are labelled with `scipy.ndimage.label`; the largest
 component with at least ``detect.min_area_px`` pixels is the ball. Its centre is the
 membership-weighted mean of pixel coordinates over the component grown by `EDGE_DILATION_PX`,
-in our pixel convention (SPEC §5.2: x right, y down, pixel centres at integers).
+in our pixel convention (SPEC §5.2: x right, y down, pixel centres at integers). A ball whose
+grown region reaches the image border is reported missing: its visible part would bias the
+centre inward.
 """
 
 from __future__ import annotations
@@ -30,13 +32,17 @@ ImageU8 = npt.NDArray[np.uint8]
 MASK_THRESHOLD = 0.5  #: membership from which a pixel is segmented as ball
 MIN_BRIGHTNESS = 60  #: R + G + B (8-bit) below which chromaticity is too noisy to use
 EDGE_DILATION_PX = 2  #: ring of partly covered pixels added around the mask for the centroid
+MIN_COLOURFULNESS = 0.05  #: least chromaticity distance from grey for a detectable ball colour
+MAX_BACKGROUND_MEMBERSHIP = 0.1  #: most membership the background colour may have
 _NEUTRAL = np.full(3, 1.0 / 3.0)  # chromaticity of grey
-_MIN_CHROMA_SQ = 1e-6  # squared distance from grey below which a colour counts as grey
 
 
 @dataclass(frozen=True)
 class Detection:
-    """Ball measurement in one image, in pixels (SPEC §5.2 convention)."""
+    """Ball measurement in one image, in pixels (SPEC §5.2 convention).
+
+    Test ``found`` rather than comparing with `MISSING`: NaN fields never compare equal.
+    """
 
     found: bool  #: False when no ball-coloured component reaches ``detect.min_area_px``
     u: float  #: centroid column, x right (px); NaN when not found
@@ -53,14 +59,20 @@ def ball_chromaticity(color_rgb: RGB) -> FloatArray:
     Raises
     ------
     ValueError
-        If the colour is black or grey, so it cannot be told apart from the scene by colour.
+        If the colour is within `MIN_COLOURFULNESS` of grey (or black): 8-bit noise would then
+        swamp the membership score.
     """
+    chroma = _srgb_chromaticity(color_rgb)
+    if float(np.linalg.norm(chroma - _NEUTRAL)) < MIN_COLOURFULNESS:
+        raise ValueError(f"ball colour {color_rgb} is too close to grey to detect by colour")
+    return chroma
+
+
+def _srgb_chromaticity(color_rgb: RGB) -> FloatArray:
+    """Return the chromaticity of a linear colour after 8-bit sRGB encoding; grey if black."""
     srgb = linear_to_srgb8(np.array([[[*color_rgb, 1.0]]]), (0.0, 0.0, 0.0))[0, 0]
     total = float(srgb.sum())
-    chroma = srgb / total if total > 0 else _NEUTRAL
-    if float(np.sum((chroma - _NEUTRAL) ** 2)) < _MIN_CHROMA_SQ:
-        raise ValueError(f"ball colour {color_rgb} is grey: it cannot be detected by colour")
-    result: FloatArray = chroma.astype(np.float64)
+    result: FloatArray = srgb / total if total > 0 else _NEUTRAL.copy()
     return result
 
 
@@ -82,9 +94,23 @@ def membership(image: ImageU8, ball_chroma: FloatArray) -> FloatArray:
 def detect_ball(image: ImageU8, config: Config) -> Detection:
     """Detect the ball in an (H, W, 3) 8-bit sRGB image and return its sub-pixel centre.
 
-    Returns `MISSING` when no ball-coloured component has ``detect.min_area_px`` pixels.
+    Returns `MISSING` when no ball-coloured component has ``detect.min_area_px`` pixels, or when
+    the ball reaches the image border.
+
+    Raises
+    ------
+    ValueError
+        If the ball colour is too close to grey, or ``render.background_rgb`` looks like the
+        ball (membership above `MAX_BACKGROUND_MEMBERSHIP`).
     """
-    weights = membership(image, ball_chromaticity(config.ball.color_rgb))
+    chroma = ball_chromaticity(config.ball.color_rgb)
+    background = _srgb_chromaticity(config.render.background_rgb)
+    ref = chroma - _NEUTRAL
+    if float((background - _NEUTRAL) @ ref) / float(ref @ ref) > MAX_BACKGROUND_MEMBERSHIP:
+        raise ValueError(
+            f"background colour {config.render.background_rgb} is too close to the ball colour"
+        )
+    weights = membership(image, chroma)
     labels, count = ndimage.label(weights >= MASK_THRESHOLD)
     if count == 0:
         return MISSING
@@ -94,6 +120,8 @@ def detect_ball(image: ImageU8, config: Config) -> Detection:
     if area < config.detect.min_area_px:
         return MISSING
     region = ndimage.binary_dilation(labels == best + 1, iterations=EDGE_DILATION_PX)
+    if region[[0, -1], :].any() or region[:, [0, -1]].any():
+        return MISSING
     w = np.where(region, weights, 0.0)
     rows, cols = np.indices(w.shape)
     total = float(w.sum())

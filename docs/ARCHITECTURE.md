@@ -78,8 +78,10 @@ Choices made where SPEC.md was ambiguous, contradictory, or not implementable as
   strong side lighting still shifts the centre toward the light (0.12 px in a synthetic worst
   case; under 0.16 px on rendered quick-mode frames). Correcting it belongs with the roadmap's
   centre-bias work.
-- The colour model assumes a grey scene (ground, `background_rgb`); a grey or black ball
-  colour is rejected. `detect.py` stays free of file I/O: callers pass decoded images.
+- The colour model assumes a grey scene: a ball colour too close to grey, or a
+  `background_rgb` that looks like the ball, is rejected with an error. A ball reaching the
+  image border is reported missing rather than measured from its visible part.
+- `detect.py` stays free of file I/O: callers pass decoded images.
 
 ### File I/O helpers
 - `pfp/storage.py` holds the shared file helpers (atomic writes, PNG read/write, content keys)

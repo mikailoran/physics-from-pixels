@@ -76,10 +76,16 @@ def test_membership_grows_with_coverage(cfg: Config) -> None:
     assert np.all(np.diff(scores) > 0)
 
 
-@pytest.mark.parametrize("color", [(0.5, 0.5, 0.5), (0.0, 0.0, 0.0)])
-def test_grey_or_black_ball_colour_rejected(color: tuple[float, float, float]) -> None:
-    with pytest.raises(ValueError, match="is grey"):
+@pytest.mark.parametrize("color", [(0.5, 0.5, 0.5), (0.0, 0.0, 0.0), (0.52, 0.5, 0.49)])
+def test_grey_black_or_near_grey_ball_colour_rejected(color: tuple[float, float, float]) -> None:
+    with pytest.raises(ValueError, match="too close to grey"):
         ball_chromaticity(color)
+
+
+def test_background_like_the_ball_rejected(cfg: Config) -> None:
+    warm = dataclasses.replace(cfg.render, background_rgb=(0.6, 0.35, 0.1))
+    with pytest.raises(ValueError, match=r"background colour .* too close to the ball"):
+        detect_ball(disc_image(cfg, []), dataclasses.replace(cfg, render=warm))
 
 
 # Edge pixels on the lit side look more ball-like than their coverage, so strong side
@@ -105,9 +111,9 @@ def test_largest_component_wins(cfg: Config) -> None:
 
 
 def test_missing_when_no_ball_or_too_small(cfg: Config) -> None:
-    assert detect_ball(disc_image(cfg, []), cfg) == MISSING
+    assert not detect_ball(disc_image(cfg, []), cfg).found
     tiny = disc_image(cfg, [(20.0, 20.0, 1.0)])
-    assert detect_ball(tiny, cfg) == MISSING
+    assert not detect_ball(tiny, cfg).found
     assert detect_ball(
         tiny, dataclasses.replace(cfg, detect=dataclasses.replace(cfg.detect, min_area_px=1))
     ).found
@@ -131,3 +137,14 @@ def test_detection_on_rendered_frames_within_half_pixel(cfg: Config) -> None:
             expected = cam.project(gt.positions[frame])[0]
             assert det.found
             assert math.hypot(det.u - expected[0], det.v - expected[1]) < 0.5
+
+
+@pytest.mark.parametrize(
+    ("center", "found"),
+    [((3.0, 24.0), False), ((60.5, 24.0), False), ((32.0, 44.0), False), ((32.0, 39.0), True)],
+)
+def test_ball_at_the_border_is_missing(
+    cfg: Config, center: tuple[float, float], found: bool
+) -> None:
+    det = detect_ball(disc_image(cfg, [(*center, 4.0)]), cfg)
+    assert det.found is found
