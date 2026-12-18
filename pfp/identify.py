@@ -39,8 +39,8 @@ class BallisticFit:
             object.__setattr__(self, field, value)
 
     def position(self, times: npt.ArrayLike) -> FloatArray:
-        """Return the fitted positions (m) at ``times`` (s), shape (N, 3)."""
-        t = np.asarray(times, dtype=np.float64)[:, None]
+        """Return the fitted positions (m) at ``times`` (s), shape (N, 3); a scalar gives (1, 3)."""
+        t = np.atleast_1d(np.asarray(times, dtype=np.float64))[:, None]
         result: FloatArray = self.p0 + self.v0 * t + 0.5 * self.a * t**2
         return result
 

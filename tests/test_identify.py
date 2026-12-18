@@ -30,6 +30,7 @@ def test_angle_to_down_and_fitted_positions() -> None:
     fit = fit_ballistic(TIMES, parabola(TIMES, tilted))
     assert fit.angle_to_down_deg == pytest.approx(3.0, abs=1e-6)
     np.testing.assert_allclose(fit.position(TIMES[:3]), parabola(TIMES[:3], tilted), atol=1e-12)
+    np.testing.assert_allclose(fit.position(0.0), [P0], atol=1e-12)
 
 
 @pytest.mark.parametrize("sigma", [0.001, 0.004])
