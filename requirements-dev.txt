@@ -23,3 +23,6 @@ python-discovery==1.9.14
 typing_extensions==4.16.0
 virtualenv==21.19.0
 wcwidth==0.9.6
+
+# The installer itself: the licence audit lists it, so every venv must have this version
+pip==26.0.1
