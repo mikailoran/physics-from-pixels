@@ -20,6 +20,7 @@ from pfp.render import (
     scene_dict,
     select_variant,
 )
+from pfp.sim import simulate
 from pfp.storage import content_key, read_png
 
 DEFAULT_CONFIG = Path(__file__).parents[1] / "configs" / "toss_basic.yaml"
@@ -299,11 +300,14 @@ def test_render_all_removes_folders_of_dropped_cameras(tiny_cfg: Config, tmp_pat
 
 @pytest.mark.render
 @pytest.mark.parametrize("cam_index", [0, 1])
-def test_default_lighting_neither_clips_nor_blackens_the_ball(cam_index: int) -> None:
+@pytest.mark.parametrize("where", ["apex", "last"])
+def test_default_lighting_neither_clips_nor_blackens_the_ball(cam_index: int, where: str) -> None:
     cfg = load_config(DEFAULT_CONFIG)
     select_variant(cfg.render.variants)
-    center = np.array([1.0, 0.15, 1.8])  # near the apex of the default toss
-    seed = frame_seed(cfg.seed, cam_index, 0)
+    positions = simulate(cfg).positions
+    frame = int(np.argmax(positions[:, 2])) if where == "apex" else len(positions) - 1
+    center = positions[frame]
+    seed = frame_seed(cfg.seed, cam_index, frame)
     rgba = render_linear(scene_dict(cfg, cam_index, center, seed), seed)
     cam = Camera.from_config(cfg.cameras.cameras[cam_index], cfg.cameras.resolution)
     v, u = np.indices(rgba.shape[:2])

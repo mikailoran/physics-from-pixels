@@ -54,9 +54,10 @@ Choices made where SPEC.md was ambiguous, contradictory, or not implementable as
 - **Default lighting tuned** (SPEC §6.1 example values changed): `integrator: path`,
   `light_intensity: 40`, `ambient: 0.3`. With the example values (direct, 400, 0.15) the lit
   side saturates (linear red up to 6.8) and `direct` leaves the unlit underside black, which
-  shifts the measured centroid by up to 0.6 px. With the tuned values 95% of ball pixels stay
-  below 1 and above 0.1 in linear red, and the centroid stays within 0.2 px. The path integrator costs about the same
-  (35 ms per 640x480 frame at 16 spp).
+  shifts the measured centroid by up to 0.6 px. With the tuned values the 95th percentile of
+  every ball channel stays below 1 and the 5th percentile of red above 0.1 (linear), and the
+  centroid stays within 0.2 px. The path integrator costs about the same (35 ms per 640x480
+  frame at 16 spp).
 
 ### Sensor model
 - Noise is added to the 8-bit sRGB values (SPEC §6.5: sigma "in 8-bit units"), then rounded
