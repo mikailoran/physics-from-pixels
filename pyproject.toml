@@ -47,7 +47,7 @@ ignore_missing_imports = true
 testpaths = ["tests"]
 pythonpath = ["."]
 markers = ["render: needs Mitsuba (sensor construction or rendering); excluded from quick runs"]
-addopts = "--cov=pfp --cov-report=term-missing --cov-fail-under=80"
+addopts = "--strict-markers --cov=pfp --cov-report=term-missing --cov-fail-under=80"
 
 [tool.coverage.run]
 source = ["pfp"]

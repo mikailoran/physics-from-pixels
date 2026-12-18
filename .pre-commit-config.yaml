@@ -1,5 +1,5 @@
-# Local hooks only: no network. Tools come from the active virtual environment
-# (`unsupported` is pre-commit's name for the former `system` language).
+# Local hooks only: no network. Tools are taken from PATH: activate .venv before committing.
+# (`unsupported` is pre-commit's name for the former `system` language.)
 repos:
   - repo: local
     hooks:

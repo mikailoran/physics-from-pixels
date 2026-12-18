@@ -5,8 +5,9 @@ CONFIG ?= configs/toss_basic.yaml
 .PHONY: install format lint typecheck test-quick test licenses check demo demo-quick
 
 install:
-	$(PYTHON) -m pip install -r requirements.txt -r requirements-dev.txt
-	$(PYTHON) -m pre_commit install
+	test -x $(VENV)/bin/python || python3 -m venv $(VENV)
+	$(VENV)/bin/python -m pip install -r requirements.txt -r requirements-dev.txt
+	$(VENV)/bin/python -m pre_commit install
 
 format:
 	$(PYTHON) -m ruff format .
