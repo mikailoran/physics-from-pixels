@@ -35,6 +35,19 @@ Choices made where SPEC.md was ambiguous, contradictory, or not implementable as
   re-simulates on any change, on `--force`, or when the file is unreadable. Ball colour, for
   example, is not part of the simulation key.
 
+### Rendering
+- **Background by compositing, not by the ambient emitter.** SPEC §6.4 says the constant
+  ambient emitter also gives the grey background, but the config sets `render.ambient` (0.15)
+  and `render.background_rgb` (0.5) separately. Emitters are hidden from camera rays, Mitsuba's
+  alpha channel gives geometry coverage, and `background_rgb` is composited behind it in linear
+  RGB, so the ambient level only lights the scene.
+- Config colours (`color_rgb`, `background_rgb`) are linear RGB; frames are 8-bit sRGB PNGs.
+
+### File I/O helpers
+- `pfp/storage.py` holds the shared file helpers (atomic writes, PNG read/write, content keys)
+  used by the I/O stages of SPEC §12.7. Writes go to a hidden `.tmp` file that is flushed to
+  disk before it is renamed into place, so an interrupted run never leaves a partial output.
+
 ### Licence audit
 - The audit (`tests/test_licenses.py`) checks each package's *declared* licence: its SPDX
   expression, else its trove classifiers, else its `License` metadata field. Every part must
