@@ -32,7 +32,7 @@ from pfp.sim import load_or_simulate
 from pfp.storage import read_png
 from pfp.triangulate import triangulate
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("pfp.run_demo")  # not __name__: that is __main__ under -m
 
 RUNS_DIR = Path("runs")  #: default parent of output folders, relative to the working directory
 QUICK_SUFFIX = "-quick"  #: added to the default folder name of a ``--quick`` run
@@ -77,9 +77,11 @@ def detection_pixels(detections: Sequence[Sequence[Detection]]) -> FloatArray:
     ).reshape(len(detections), -1, 2)
 
 
-def _clear_overlays(overlays_dir: Path) -> None:
-    """Delete overlays left by an earlier run, whose sampled frames may differ."""
-    for path in overlays_dir.glob(OVERLAY_GLOB):
+def _clear_report(out_dir: Path) -> None:
+    """Delete the report files of an earlier run, so a failed run leaves none behind."""
+    for name in (SUMMARY_FILE, TRAJECTORY_FILE, MANIFEST_FILE):
+        (out_dir / name).unlink(missing_ok=True)
+    for path in (out_dir / OVERLAYS_DIR).glob(OVERLAY_GLOB):
         path.unlink()
 
 
@@ -89,7 +91,8 @@ def run(
     """Run the closed loop on the config at ``config_path`` and write every output.
 
     ``out_dir`` defaults to `default_out_dir`. Ground truth and frames are reused when their
-    inputs are unchanged; ``force`` recomputes both. ``quick`` applies `apply_quick`.
+    inputs are unchanged; ``force`` recomputes both. ``quick`` applies `apply_quick`. The
+    previous run's report files are deleted first, so a failed run leaves none behind.
 
     Raises
     ------
@@ -108,10 +111,14 @@ def run(
         config = apply_quick(config)
     out = out_dir if out_dir is not None else default_out_dir(config, quick=quick)
     logger.info("Output folder: %s", out)
+    _clear_report(out)
 
     variant = select_variant(config.render.variants)
     resolution = config.cameras.resolution
-    ray_error = max(camera_consistency_error(c, resolution) for c in config.cameras.cameras)
+    # np.max keeps a NaN error, so the consistency check fails instead of skipping it
+    ray_error = float(
+        np.max([camera_consistency_error(c, resolution) for c in config.cameras.cameras])
+    )
     gt = load_or_simulate(config, out / GT_FILE, force=force).gt
     rendered = render_all(config, gt.positions, out / FRAMES_DIR, force=force)
     degraded = degrade_all(config, rendered.frame_paths, out / DEGRADED_DIR)
@@ -129,11 +136,9 @@ def run(
 
     write_summary(summary, out / SUMMARY_FILE)
     plot_trajectory(gt, triangulation, fit, out / TRAJECTORY_FILE)
-    overlays_dir = out / OVERLAYS_DIR
-    _clear_overlays(overlays_dir)
     sampled = sample_frames(len(gt.frame_times))
     for cam, paths, dets in zip(cameras, degraded, detections, strict=True):
-        plot_overlays(paths, cam.project(gt.positions), dets, cam.name, sampled, overlays_dir)
+        plot_overlays(paths, cam.project(gt.positions), dets, cam.name, sampled, out / OVERLAYS_DIR)
     manifest = build_manifest(
         source,
         config,

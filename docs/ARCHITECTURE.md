@@ -110,7 +110,8 @@ Choices made where SPEC.md was ambiguous, contradictory, or not implementable as
   cache. `runs/` is relative to the working directory.
 - `--force` recomputes both cached stages (ground truth and frames), not only rendering.
 - Output folder: `gt.json`, `frames/`, `degraded/`, `summary.json`, `trajectory.png`,
-  `overlays/` (three per camera; stale overlays are removed) and `manifest.json`.
+  `overlays/` (three per camera) and `manifest.json`. The report files of an earlier run are
+  deleted when a run starts, so a failed run never leaves a stale `summary.json` behind.
 - Exit status: 0 when every SPEC §7.6 check passes, 1 when one fails, 2 when the run cannot
   complete (invalid config, missing file, no usable Mitsuba variant, or too few triangulated
   frames to fit). Errors are printed as one line, without a traceback.
