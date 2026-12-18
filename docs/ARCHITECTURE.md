@@ -83,6 +83,16 @@ Choices made where SPEC.md was ambiguous, contradictory, or not implementable as
   image border is reported missing rather than measured from its visible part.
 - `detect.py` stays free of file I/O: callers pass decoded images.
 
+### Report
+- `trajectory.png` shows x–z and y–z side views (GT line, fitted curve, triangulated points)
+  and the per-frame 3D error. One colour per role across figures: ground truth blue,
+  measurements orange, fitted model aqua.
+- Overlays use the degraded frames that detection ran on, at the first, middle and last frame
+  (`sample_frames`). Each shows the full frame and a zoom that marks the projected GT centre
+  (+) and the detected centre (×), with their distance in the caption.
+- `evaluate.py` builds the `summary.json` text and `report.py` writes it, so file I/O stays in
+  the report stage (SPEC §12.7).
+
 ### File I/O helpers
 - `pfp/storage.py` holds the shared file helpers (atomic writes, PNG read/write, content keys)
   used by the I/O stages of SPEC §12.7. Writes go to a hidden `.tmp` file that is flushed to
