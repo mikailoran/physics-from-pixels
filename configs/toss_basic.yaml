@@ -1,0 +1,38 @@
+name: toss_basic
+seed: 42
+ball:
+  radius: 0.05          # m
+  mass: 0.2             # kg
+  color_rgb: [0.95, 0.45, 0.05]   # orange, linear RGB reflectance
+launch:
+  position: [0.0, 0.0, 1.0]       # m
+  velocity: [2.0, 0.3, 4.0]       # m/s
+sim:
+  timestep: 0.0005                # s
+  duration: 0.85                  # s, must end before ball reaches the ground
+cameras:
+  fps: 60
+  resolution: [640, 480]
+  list:
+    - name: cam_a
+      position: [1.0, -5.0, 1.6]
+      look_at: [1.0, 0.0, 1.5]
+      up: [0, 0, 1]
+      fov_deg: 50
+    - name: cam_b
+      position: [6.0, 0.3, 1.6]
+      look_at: [1.0, 0.0, 1.5]
+      up: [0, 0, 1]
+      fov_deg: 50
+render:
+  variants: [llvm_ad_rgb, scalar_rgb]   # first available is used
+  integrator: direct
+  spp: 16
+  light_position: [2.0, -2.0, 6.0]
+  light_intensity: 400.0
+  ambient: 0.15
+  background_rgb: [0.5, 0.5, 0.5]
+sensor:
+  noise_sigma: 1.0      # in 8-bit units; 0 disables
+detect:
+  min_area_px: 6
