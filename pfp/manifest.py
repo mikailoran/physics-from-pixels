@@ -11,6 +11,7 @@ import dataclasses
 import hashlib
 import importlib.metadata
 import json
+import os
 import platform
 import subprocess
 from dataclasses import dataclass
@@ -20,7 +21,8 @@ from pathlib import Path
 from pfp.config import Config
 from pfp.storage import atomic_write_text
 
-#: Distributions whose versions are recorded: the runtime dependencies (requirements.txt)
+#: Distributions whose versions are recorded: direct runtime dependencies, plus drjit
+#: (Mitsuba's JIT backend)
 RECORDED_DISTRIBUTIONS = (
     "drjit",
     "matplotlib",
@@ -93,14 +95,17 @@ def git_commit(source_root: Path = SOURCE_ROOT) -> str | None:
     """Return the HEAD commit hash of the git checkout at ``source_root``, if there is one.
 
     None when ``source_root`` is not the top of a git checkout, has no commits, or git is not
-    installed. Only reads local state: no network.
+    installed. Inherited ``GIT_*`` variables are ignored. Only reads local state: no network.
     """
     if not (source_root / ".git").exists():
         return None
+    # Drop inherited GIT_* variables (e.g. GIT_DIR) so git reads source_root only
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
     try:
         result = subprocess.run(
             ["git", "rev-parse", "--verify", "--quiet", "HEAD"],
             cwd=source_root,
+            env=env,
             capture_output=True,
             text=True,
             check=False,

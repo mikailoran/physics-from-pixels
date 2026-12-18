@@ -3,6 +3,7 @@
 import hashlib
 import importlib.metadata
 import json
+import os
 import platform
 import re
 import subprocess
@@ -30,9 +31,14 @@ COMMIT_HASH = re.compile(r"[0-9a-f]{40}([0-9a-f]{24})?")
 START = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
 
 
-def git(repo: Path, *args: str) -> None:
-    """Run a local git command in ``repo`` without hooks, signing or user config."""
-    subprocess.run(
+def git(repo: Path, *args: str) -> str:
+    """Run a local git command in ``repo`` and return its output.
+
+    Inherited ``GIT_*`` variables (set when tests run inside a git hook) are dropped, and hooks,
+    signing and the user's identity are overridden, so only ``repo`` is touched.
+    """
+    env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
+    return subprocess.run(
         [
             "git",
             "-c",
@@ -46,9 +52,11 @@ def git(repo: Path, *args: str) -> None:
             *args,
         ],
         cwd=repo,
+        env=env,
         check=True,
         capture_output=True,
-    )
+        text=True,
+    ).stdout.strip()
 
 
 def make_manifest(**overrides: object) -> Manifest:
@@ -98,10 +106,20 @@ def test_git_commit_reads_head_of_a_checkout(tmp_path: Path) -> None:
     git(tmp_path, "init", "-q")
     assert git_commit(tmp_path) is None  # no commits yet
     git(tmp_path, "commit", "-q", "--allow-empty", "-m", "init")
-    head = subprocess.run(
-        ["git", "rev-parse", "HEAD"], cwd=tmp_path, check=True, capture_output=True, text=True
-    ).stdout.strip()
-    assert git_commit(tmp_path) == head
+    assert git_commit(tmp_path) == git(tmp_path, "rev-parse", "HEAD")
+
+
+def test_git_commit_ignores_inherited_git_variables(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ours, other = tmp_path / "ours", tmp_path / "other"
+    for repo, message in ((ours, "ours"), (other, "other")):
+        repo.mkdir()
+        git(repo, "init", "-q")
+        git(repo, "commit", "-q", "--allow-empty", "-m", message)
+    monkeypatch.setenv("GIT_DIR", str(other / ".git"))
+    monkeypatch.setenv("GIT_INDEX_FILE", str(other / ".git" / "index"))
+    assert git_commit(ours) == git(ours, "rev-parse", "HEAD") != git(other, "rev-parse", "HEAD")
 
 
 def test_git_commit_is_none_outside_a_checkout_root(tmp_path: Path) -> None:
