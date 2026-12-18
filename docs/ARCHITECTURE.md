@@ -68,6 +68,21 @@ Choices made where SPEC.md was ambiguous, contradictory, or not implementable as
   640x480 frame, much less than rendering, so they are not cached. With sigma 0 the PNGs are
   copied byte for byte.
 
+### Detection
+- **Membership-weighted centroid** (SPEC §6.6 says "intensity-weighted"). Weighting by
+  brightness would pull the centre toward the lit side of the ball. Each pixel is weighted by
+  its ball membership instead: its chromaticity, measured from grey, projected onto the ball
+  colour's chromaticity. Shading changes all channels alike, so membership tracks how much of
+  the pixel the ball covers.
+- Known limit: on an edge pixel the brighter of ball and background dominates the colour, so
+  strong side lighting still shifts the centre toward the light (0.12 px in a synthetic worst
+  case; under 0.16 px on rendered quick-mode frames). Correcting it belongs with the roadmap's
+  centre-bias work.
+- The colour model assumes a grey scene: a ball colour too close to grey, or a
+  `background_rgb` that looks like the ball, is rejected with an error. A ball reaching the
+  image border is reported missing rather than measured from its visible part.
+- `detect.py` stays free of file I/O: callers pass decoded images.
+
 ### File I/O helpers
 - `pfp/storage.py` holds the shared file helpers (atomic writes, PNG read/write, content keys)
   used by the I/O stages of SPEC §12.7. Writes go to a hidden `.tmp` file that is flushed to
