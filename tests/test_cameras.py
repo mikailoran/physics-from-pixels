@@ -145,14 +145,15 @@ def test_pixel_to_film_maps_centres_and_edges() -> None:
 
 
 def use_variant(variant: str) -> None:
-    """Switch Mitsuba to ``variant`` or skip the test when it is unavailable here."""
+    """Switch Mitsuba to ``variant``; only LLVM variants may be skipped when unavailable."""
     import mitsuba as mi
 
-    if variant not in mi.variants():
-        pytest.skip(f"Mitsuba variant {variant} not built")
+    if not variant.startswith("llvm"):
+        mi.set_variant(variant)
+        return
     try:
         mi.set_variant(variant)
-    except Exception as exc:  # e.g. LLVM library missing for llvm_* variants
+    except Exception as exc:  # the LLVM shared library may be missing on this machine
         pytest.skip(f"Mitsuba variant {variant} unavailable: {exc}")
 
 
@@ -185,6 +186,14 @@ def test_consistency_check_detects_half_pixel_and_flip_errors(variant: str) -> N
     for theirs in (shifted, flipped):
         angles = np.arccos(np.clip(np.sum(ours * theirs, axis=1), -1, 1))
         assert angles.min() > 1e-4
+
+
+@pytest.mark.render
+@pytest.mark.parametrize("seed", [-1, 2**32])
+def test_sensor_dict_rejects_out_of_range_seed(seed: int) -> None:
+    use_variant("scalar_rgb")
+    with pytest.raises(ValueError, match="seed must be in"):
+        to_mitsuba_sensor_dict(CAMERA_CONFIGS[0], (8, 6), seed=seed)
 
 
 @pytest.mark.render

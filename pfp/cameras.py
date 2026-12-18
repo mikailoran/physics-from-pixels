@@ -110,6 +110,24 @@ class Camera:
         return d_world / np.linalg.norm(d_world, axis=1, keepdims=True)
 
 
+MAX_SEED = 2**32 - 1  # Mitsuba samplers take 32-bit unsigned seeds
+
+
+def _mitsuba() -> Any:
+    """Import Mitsuba and return the module, checking that a variant is set.
+
+    Raises
+    ------
+    RuntimeError
+        If no Mitsuba variant is set.
+    """
+    import mitsuba as mi
+
+    if mi.variant() is None:
+        raise RuntimeError("no Mitsuba variant is set")
+    return mi
+
+
 def pixel_to_film(pixels: npt.ArrayLike, resolution: tuple[int, int]) -> FloatArray:
     """Map (N, 2) pixel coordinates (u, v) to Mitsuba normalised film positions in [0, 1]^2."""
     width, height = resolution
@@ -122,11 +140,19 @@ def to_mitsuba_sensor_dict(
 ) -> dict[str, Any]:
     """Build a Mitsuba ``perspective`` sensor dict from the same values as `Camera.from_config`.
 
-    The film is linear RGBA (alpha = geometry coverage) with a box filter, so each pixel
-    integrates over its own square. Requires a Mitsuba variant to be set.
-    """
-    import mitsuba as mi
+    The film is linear RGBA with a box filter, so each pixel integrates over its own square;
+    alpha is geometry coverage when the integrator hides emitters. ``seed`` must fit in 32 bits.
 
+    Raises
+    ------
+    RuntimeError
+        If no Mitsuba variant is set.
+    ValueError
+        If ``seed`` is outside [0, 2**32 - 1].
+    """
+    mi = _mitsuba()
+    if not 0 <= seed <= MAX_SEED:
+        raise ValueError(f"seed must be in [0, {MAX_SEED}], got {seed}")
     width, height = resolution
     to_world = mi.ScalarTransform4f().look_at(
         origin=list(cfg.position), target=list(cfg.look_at), up=list(cfg.up)
@@ -157,15 +183,11 @@ def mitsuba_ray_directions(
     RuntimeError
         If no Mitsuba variant is set.
     """
-    import mitsuba as mi
-
+    mi = _mitsuba()
     sensor = mi.load_dict(to_mitsuba_sensor_dict(cfg, resolution))
     film = pixel_to_film(pixels, resolution)
     centre = mi.Point2f(0.5, 0.5)
-    variant = mi.variant()
-    if variant is None:
-        raise RuntimeError("no Mitsuba variant is set")
-    if variant.startswith("scalar"):
+    if mi.variant().startswith("scalar"):
         rays = [sensor.sample_ray(0.0, 0.5, mi.Point2f(x, y), centre)[0] for x, y in film]
         dirs = np.array([[r.d.x, r.d.y, r.d.z] for r in rays], dtype=np.float64)
     else:
@@ -179,7 +201,12 @@ def camera_consistency_error(
 ) -> float:
     """Largest angle (rad) between our and Mitsuba's ray through a grid x grid set of pixels.
 
-    The grid spans the whole image, edges included. Requires a Mitsuba variant to be set.
+    The grid spans the whole image, edges included.
+
+    Raises
+    ------
+    RuntimeError
+        If no Mitsuba variant is set.
     """
     width, height = resolution
     us, vs = np.meshgrid(
