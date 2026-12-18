@@ -80,6 +80,7 @@ def test_apply_quick_overrides_only_speed_settings() -> None:
         ("cameras.list.0.look_at", [1.0, -5.0, 1.6], "cameras.list[0].look_at: must differ"),
         ("cameras.list.1.up", [-5.0, -0.3, -0.1], "cameras.list[1].up: must be non-zero and not"),
         ("cameras.list.1.up", [0, 0, 0], "cameras.list[1].up: must be non-zero"),
+        ("cameras.list.1.up", [-5.0, -0.3, -0.1 + 1e-8], "cameras.list[1].up: must be non-zero"),
         ("cameras.list.1.name", "cam_a", "cameras.list: camera names must be unique"),
         ("cameras.list.1.name", "../x", "cameras.list[1].name: start with a letter"),
         ("cameras.list.1.name", "..", "cameras.list[1].name: start with a letter"),

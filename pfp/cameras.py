@@ -45,6 +45,14 @@ class Camera:
     W: int  #: image width, pixels
     H: int  #: image height, pixels
 
+    def __post_init__(self) -> None:
+        """Store read-only float64 copies of the arrays and check their shapes."""
+        for field, shape in (("K", (3, 3)), ("R", (3, 3)), ("t", (3,))):
+            value = _frozen(getattr(self, field))
+            if value.shape != shape:
+                raise ValueError(f"Camera.{field} must have shape {shape}, got {value.shape}")
+            object.__setattr__(self, field, value)
+
     @classmethod
     def from_config(cls, cfg: CameraConfig, resolution: tuple[int, int]) -> Camera:
         """Derive K, R, t from position, look-at target, up vector and horizontal FOV.
@@ -60,9 +68,7 @@ class Camera:
         R = np.stack([right, down, forward])
         f = (width / 2.0) / math.tan(math.radians(cfg.fov_deg) / 2.0)
         K = [[f, 0.0, (width - 1) / 2.0], [0.0, f, (height - 1) / 2.0], [0.0, 0.0, 1.0]]
-        return cls(
-            name=cfg.name, K=_frozen(K), R=_frozen(R), t=_frozen(-R @ position), W=width, H=height
-        )
+        return cls(name=cfg.name, K=np.array(K), R=R, t=-R @ position, W=width, H=height)
 
     @property
     def P(self) -> FloatArray:

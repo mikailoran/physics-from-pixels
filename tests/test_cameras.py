@@ -36,6 +36,7 @@ CAMERAS = [
     make_camera(position=(0.0, 0.0, 5.0), look_at=(1.0, 2.0, 0.0), fov_deg=70.0),
     make_camera(position=(-2.0, 1.0, 0.5), look_at=(3.0, -1.0, 2.0), up=(0.2, 0.1, 1.0)),
 ]
+CAMERA_FOVS = [50.0, 50.0, 70.0, 50.0]
 
 
 @pytest.mark.parametrize("cam", CAMERAS)
@@ -58,13 +59,12 @@ def test_intrinsics_from_horizontal_fov() -> None:
     np.testing.assert_allclose(cam.K, [[f, 0, 319.5], [0, f, 239.5], [0, 0, 1]])
 
 
-@pytest.mark.parametrize("cam", CAMERAS)
-def test_image_edges_span_the_fov(cam: Camera) -> None:
+@pytest.mark.parametrize(("cam", "fov_deg"), list(zip(CAMERAS, CAMERA_FOVS, strict=True)))
+def test_image_edges_span_the_fov(cam: Camera, fov_deg: float) -> None:
     cy = (cam.H - 1) / 2
     left, right = cam.ray_directions([(-0.5, cy), (cam.W - 0.5, cy)])
     fov = math.degrees(math.atan2(np.linalg.norm(np.cross(left, right)), left @ right))
-    fx = cam.K[0, 0]
-    assert fov == pytest.approx(math.degrees(2 * math.atan(cam.W / 2 / fx)), abs=1e-9)
+    assert fov == pytest.approx(fov_deg, abs=1e-9)
 
 
 @pytest.mark.parametrize("cam", CAMERAS)
@@ -108,6 +108,16 @@ def test_arrays_are_read_only() -> None:
     cam = make_camera()
     with pytest.raises(ValueError, match="read-only"):
         cam.K[0, 0] = 1.0
+
+
+def test_direct_construction_freezes_and_checks_shapes() -> None:
+    K = np.eye(3)
+    cam = Camera(name="c", K=K, R=np.eye(3), t=np.zeros(3), W=4, H=3)
+    K[0, 0] = 5.0
+    assert cam.K[0, 0] == 1.0
+    assert not cam.R.flags.writeable
+    with pytest.raises(ValueError, match=r"Camera\.t must have shape \(3,\)"):
+        Camera(name="c", K=np.eye(3), R=np.eye(3), t=np.zeros((3, 1)), W=4, H=3)
 
 
 def test_default_config_cameras_see_the_look_at_point() -> None:
