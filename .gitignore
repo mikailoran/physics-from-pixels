@@ -1,0 +1,15 @@
+# Run outputs (only examples/ is committed)
+runs/
+
+# Python caches and tooling
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Local virtual environment
+.venv/

@@ -1,0 +1,19 @@
+# Runtime dependencies, exact pins (SPEC.md §3; deviations in docs/ARCHITECTURE.md).
+matplotlib==3.11.2
+mitsuba==3.9.1
+mujoco-core==4.2.0
+numpy==2.5.5
+PyYAML==6.0.5
+scipy==1.18.1
+
+# Transitive runtime dependencies, pinned for reproducibility
+contourpy==1.4.0
+cycler==0.12.1
+drjit==1.5.0
+fonttools==4.69.1
+kiwisolver==1.5.1
+packaging==26.4
+pillow==13.0.0
+pyparsing==3.3.4
+python-dateutil==4.0.0
+tzdata==2026.6
