@@ -104,6 +104,17 @@ Choices made where SPEC.md was ambiguous, contradictory, or not implementable as
   (`git rev-parse HEAD`, local, no network, inherited `GIT_*` variables ignored); otherwise it
   is `null`. Times are ISO 8601 in UTC.
 
+### Command line (`run_demo`)
+- `--out` defaults to `runs/<name>`, and to `runs/<name>-quick` with `--quick`: quick and full
+  runs render different frames, so sharing a folder would make each invalidate the other's
+  cache. `runs/` is relative to the working directory.
+- `--force` recomputes both cached stages (ground truth and frames), not only rendering.
+- Output folder: `gt.json`, `frames/`, `degraded/`, `summary.json`, `trajectory.png`,
+  `overlays/` (three per camera; stale overlays are removed) and `manifest.json`.
+- Exit status: 0 when every SPEC §7.6 check passes, 1 when one fails, 2 when the run cannot
+  complete (invalid config, missing file, no usable Mitsuba variant, or too few triangulated
+  frames to fit). Errors are printed as one line, without a traceback.
+
 ### File I/O helpers
 - `pfp/storage.py` holds the shared file helpers (atomic writes, PNG read/write, content keys)
   used by the I/O stages of SPEC §12.7. Writes go to a hidden `.tmp` file that is flushed to
