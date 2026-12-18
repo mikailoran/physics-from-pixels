@@ -10,6 +10,7 @@ from pfp.cameras import Camera
 from pfp.config import Config, load_config
 from pfp.render import (
     FRAME_KEYS_FILE,
+    RENDER_CACHE_VERSION,
     frame_cache_key,
     frame_seed,
     linear_to_srgb8,
@@ -18,7 +19,7 @@ from pfp.render import (
     scene_dict,
     select_variant,
 )
-from pfp.storage import read_png
+from pfp.storage import content_key, read_png
 
 DEFAULT_CONFIG = Path(__file__).parents[1] / "configs" / "toss_basic.yaml"
 
@@ -239,3 +240,57 @@ def test_render_all_removes_frames_beyond_the_run(tiny_cfg: Config, tmp_path: Pa
 def test_render_all_rejects_bad_positions(tiny_cfg: Config, tmp_path: Path) -> None:
     with pytest.raises(ValueError, match=r"shape \(N, 3\)"):
         render_all(tiny_cfg, np.zeros((3, 2)), tmp_path)
+
+
+def test_render_all_rejects_non_finite_positions(tiny_cfg: Config, tmp_path: Path) -> None:
+    bad = POSITIONS.copy()
+    bad[2, 0] = np.nan
+    with pytest.raises(ValueError, match=r"frames \[2\] are not"):
+        render_all(tiny_cfg, bad, tmp_path)
+
+
+def test_render_cache_version_tracks_the_encoder() -> None:
+    # Changing linear_to_srgb8 changes this digest: bump RENDER_CACHE_VERSION, then update both.
+    rgb = np.linspace(-0.1, 1.2, 64 * 3).reshape(1, 64, 3)
+    alpha = np.linspace(0.0, 1.0, 64).reshape(1, 64, 1)
+    image = linear_to_srgb8(np.concatenate([rgb * alpha, alpha], axis=2), (0.5, 0.25, 0.75))
+    assert (RENDER_CACHE_VERSION, content_key(image.tolist())) == (
+        1,
+        "1aed15e74c40d9002c5bf82972cb578fd6826702b8d56316874a915dd40cf616",
+    )
+
+
+@pytest.mark.render
+def test_interrupted_rerender_never_keeps_an_old_key(
+    tiny_cfg: Config, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    select_variant(tiny_cfg.render.variants)
+    first = render_all(tiny_cfg, POSITIONS, tmp_path)
+    original = first.frame_paths[0][0].read_bytes()
+    real_write_png = render.write_png
+
+    def write_then_interrupt(path: Path, image: np.ndarray) -> None:
+        """Write the frame, then stop as if the user pressed Ctrl-C."""
+        real_write_png(path, image)
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(render, "write_png", write_then_interrupt)
+    other = dataclasses.replace(tiny_cfg.render, background_rgb=(0.2, 0.6, 0.2))
+    with pytest.raises(KeyboardInterrupt):
+        render_all(dataclasses.replace(tiny_cfg, render=other), POSITIONS, tmp_path)
+    monkeypatch.undo()
+    assert first.frame_paths[0][0].read_bytes() != original
+    assert render_all(tiny_cfg, POSITIONS, tmp_path).rendered == 1
+    assert first.frame_paths[0][0].read_bytes() == original
+
+
+@pytest.mark.render
+def test_render_all_removes_folders_of_dropped_cameras(tiny_cfg: Config, tmp_path: Path) -> None:
+    select_variant(tiny_cfg.render.variants)
+    first = render_all(tiny_cfg, POSITIONS, tmp_path)
+    (tmp_path / "notes").mkdir()
+    renamed = with_camera(tiny_cfg, 1, name="side")
+    assert render_all(renamed, POSITIONS, tmp_path).rendered == 3
+    assert not first.frame_paths[1][0].parent.exists()
+    assert (tmp_path / "side" / "00002.png").is_file()
+    assert (tmp_path / "notes").is_dir() and first.frame_paths[0][0].is_file()

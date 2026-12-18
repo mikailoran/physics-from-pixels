@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import shutil
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -153,8 +154,13 @@ def render_frame(
     variant to be set (see `select_variant`).
     """
     seed = frame_seed(config.seed, cam_index, frame_index)
-    rgba = render_linear(scene_dict(config, cam_index, ball_center, seed), seed)
-    return linear_to_srgb8(rgba, config.render.background_rgb)
+    scene = scene_dict(config, cam_index, ball_center, seed)
+    return _render_image(scene, seed, config.render.background_rgb)
+
+
+def _render_image(scene: dict[str, Any], seed: int, background: RGB) -> ImageU8:
+    """Render ``scene`` and composite it onto ``background`` as an 8-bit sRGB image."""
+    return linear_to_srgb8(render_linear(scene, seed), background)
 
 
 def frame_path(frames_dir: Path, cam_name: str, frame_index: int) -> Path:
@@ -234,6 +240,16 @@ def _remove_stale_frames(cam_dir: Path, n_frames: int, keys: dict[str, str]) -> 
         _save_keys(cam_dir / FRAME_KEYS_FILE, keys)
 
 
+def _remove_stale_cameras(frames_dir: Path, names: set[str]) -> None:
+    """Delete camera folders made by `render_all` for cameras no longer in the config.
+
+    Requires ``frames_dir`` to exist.
+    """
+    for cam_dir in frames_dir.iterdir():
+        if cam_dir.name not in names and (cam_dir / FRAME_KEYS_FILE).is_file():
+            shutil.rmtree(cam_dir)
+
+
 def render_all(
     config: Config, positions: npt.ArrayLike, frames_dir: Path, *, force: bool = False
 ) -> RenderOutcome:
@@ -241,23 +257,29 @@ def render_all(
 
     ``positions`` holds the ball centre of each frame, shape (N, 3), world coordinates (m).
     Each PNG is written atomically before its key is recorded, so an interrupted run resumes
-    where it stopped. ``force`` renders every frame again. Frames numbered N or above, left by
-    an earlier, longer run, are deleted. Requires a Mitsuba variant to be set.
+    where it stopped. ``force`` renders every frame again. Frames numbered N or above and
+    folders of cameras no longer configured, left by earlier runs, are deleted. Requires a
+    Mitsuba variant to be set.
 
     Raises
     ------
     ValueError
-        If ``positions`` is not an (N, 3) array.
+        If ``positions`` is not a finite (N, 3) array.
     """
     centers = np.asarray(positions, dtype=np.float64)
     if centers.ndim != 2 or centers.shape[1] != 3:
         raise ValueError(f"positions must have shape (N, 3), got {centers.shape}")
+    if not np.isfinite(centers).all():
+        bad = np.flatnonzero(~np.isfinite(centers).all(axis=1))
+        raise ValueError(f"positions must be finite; frames {bad.tolist()} are not")
     background = config.render.background_rgb
     rendered = reused = 0
     frame_paths = []
     for cam_index, cam in enumerate(config.cameras.cameras):
         keys_path = frames_dir / cam.name / FRAME_KEYS_FILE
         keys = _load_keys(keys_path)
+        if not keys_path.is_file():  # marks the folder as made by render_all
+            _save_keys(keys_path, keys)
         paths = []
         for frame_index, center in enumerate(centers):
             path = frame_path(frames_dir, cam.name, frame_index)
@@ -267,12 +289,15 @@ def render_all(
             if not force and path.is_file() and keys.get(path.name) == key:
                 reused += 1
             else:
-                write_png(path, linear_to_srgb8(render_linear(scene, seed), background))
+                if keys.pop(path.name, None) is not None:  # never pair an old key with a new PNG
+                    _save_keys(keys_path, keys)
+                write_png(path, _render_image(scene, seed, background))
                 keys[path.name] = key
                 _save_keys(keys_path, keys)
                 rendered += 1
             paths.append(path)
         _remove_stale_frames(frames_dir / cam.name, len(centers), keys)
         frame_paths.append(tuple(paths))
+    _remove_stale_cameras(frames_dir, {cam.name for cam in config.cameras.cameras})
     logger.info("Frames: %d rendered, %d reused", rendered, reused)
     return RenderOutcome(tuple(frame_paths), rendered, reused)

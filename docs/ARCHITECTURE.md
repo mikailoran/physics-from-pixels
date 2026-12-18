@@ -38,8 +38,11 @@ Choices made where SPEC.md was ambiguous, contradictory, or not implementable as
   `frames/<camera>/keys.json` maps a frame file to the key of its whole Mitsuba scene dict
   (camera, film, sampler seed, ball, ground, lights, integrator) plus background colour,
   Mitsuba version and variant, and `RENDER_CACHE_VERSION`. A frame is skipped only if its PNG
-  exists and its key matches. The PNG is written before its key, so an interrupted run resumes
-  safely. Frames numbered beyond the current run, left by a longer earlier run, are deleted.
+  exists and its key matches. Before a PNG is overwritten its old key is removed, and the new
+  key is recorded only after the new PNG is in place, so an interrupted run resumes safely.
+  Frames numbered beyond the current run, and folders of cameras no longer configured, are
+  deleted. `RENDER_CACHE_VERSION` must be bumped when rendering code changes its output; a
+  test pins it with a digest of the sRGB encoder.
 
 ### Rendering
 - **Background by compositing, not by the ambient emitter.** SPEC §6.4 says the constant
