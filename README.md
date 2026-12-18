@@ -55,7 +55,8 @@ The [roadmap](docs/ROADMAP.md) leads from this toss to a dice throw. The hard pa
 ## Quick start
 
 Requirements: Python 3.12 or later, CPU only (no GPU, no OpenGL), no network access at run
-time. Developed and tested on Linux x86-64 with Python 3.14. Mitsuba's `llvm_ad_rgb` variant
+time. `make install` creates `.venv` with `python3`; if that is older than 3.12, create
+`.venv` yourself first (for example `python3.12 -m venv .venv`) and `make install` keeps it. Developed and tested on Linux x86-64 with Python 3.14. Mitsuba's `llvm_ad_rgb` variant
 needs the LLVM shared library; without it the run falls back to the slower `scalar_rgb`.
 
 ```

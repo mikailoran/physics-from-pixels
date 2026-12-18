@@ -22,7 +22,9 @@ Every milestone's results count only if both rules hold:
 
 1. **Avoid the inverse crime.** Virtual experiments are generated with a higher-fidelity
    simulation than the model being identified, so the identification never just inverts its
-   own generator.
+   own generator. In M0 the free flight is exactly the constant-acceleration model, so the
+   added fidelity lies in the image chain the estimator must invert (rendering, noise,
+   detection); from M1 on it also lies in the dynamics.
 2. **Ground truth means what was simulated.** Ground-truth parameters are defined to match the
    simulation exactly: restitution is computed from ground-truth velocities, aerodynamic forces
    are applied by the project's own callbacks, and friction is MuJoCo's μ.
