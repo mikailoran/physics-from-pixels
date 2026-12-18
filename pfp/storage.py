@@ -18,6 +18,9 @@ import numpy as np
 import numpy.typing as npt
 
 RGB_CHANNELS = 3
+_NEW_FILE_MODE = 0o666  # mode of a new file before the umask, as open() uses
+_UMASK = os.umask(0)  # read the umask; os has no getter that leaves it untouched
+os.umask(_UMASK)
 
 
 def content_key(payload: Any) -> str:
@@ -39,19 +42,31 @@ def content_key(payload: Any) -> str:
 def atomic_write_with(path: Path, write: Callable[[Path], object]) -> None:
     """Create ``path`` so readers see either the old file or the complete new one.
 
-    ``write`` receives a temporary path in the same directory, with the same suffix, and must
-    create the file there; it is then renamed over ``path``. Parent directories are created as
-    needed. On failure the temporary file is removed and ``path`` is untouched.
+    ``write`` receives a hidden ``.tmp`` path in the same directory and must create the file
+    there. The file is then flushed to disk, given the usual permissions (0o666 minus the
+    umask) and renamed over ``path``. Parent directories are created as needed. On failure the
+    temporary file is removed and ``path`` is untouched.
     """
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=path.suffix)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     os.close(fd)
     try:
         write(Path(tmp))
+        _fsync_file(Path(tmp))
+        os.chmod(tmp, _NEW_FILE_MODE & ~_UMASK)
         os.replace(tmp, path)
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
+
+
+def _fsync_file(path: Path) -> None:
+    """Flush ``path``'s contents to disk, so a rename never exposes a partly written file."""
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 def atomic_write_bytes(path: Path, data: bytes) -> None:
@@ -86,11 +101,15 @@ def read_png(path: Path) -> npt.NDArray[np.uint8]:
     Raises
     ------
     ValueError
-        If the file is not 8-bit RGB.
+        If the file is missing, cannot be decoded, or is not 8-bit RGB.
     """
     import mitsuba as mi
 
-    image = np.array(mi.Bitmap(str(path)))
+    try:
+        bitmap = mi.Bitmap(str(path))
+    except RuntimeError as exc:  # Mitsuba reports missing and corrupt files this way
+        raise ValueError(f"{path}: cannot read PNG: {exc}") from exc
+    image = np.array(bitmap)
     if image.dtype != np.uint8 or image.ndim != 3 or image.shape[2] != RGB_CHANNELS:
         raise ValueError(f"{path}: expected 8-bit RGB, got {image.dtype} {image.shape}")
     return image
