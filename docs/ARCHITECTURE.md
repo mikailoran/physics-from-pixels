@@ -16,6 +16,17 @@ Choices made where SPEC.md was ambiguous, contradictory, or not implementable as
 - **Transitive dependencies are pinned too** (`requirements*.txt`), so a clean install
   reproduces the audited environment.
 
+### Simulation
+- MuJoCo's **RK4** integrator is used: it is exact for constant acceleration, so ground truth
+  equals the analytic parabola to rounding (the default semi-implicit Euler would shift the
+  apparent launch velocity by g·dt/2).
+- **Frame sampling is exact** (SPEC §6.2 option "step until t_k exactly"): each interval between
+  frame times is integrated in equal substeps no longer than `sim.timestep`, so frame times
+  need not be multiples of the timestep and no interpolation is involved.
+- **Ground clearance:** "lowest point below radius + 0.01 m" is read as the ball centre height
+  staying at least radius + 1 cm, i.e. a 1 cm air gap, checked at every substep up to
+  `sim.duration`.
+
 ### Licence audit
 - The audit (`tests/test_licenses.py`) checks each package's *declared* licence: its SPDX
   expression, else its trove classifiers, else its `License` metadata field. Every part must
