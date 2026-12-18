@@ -16,6 +16,7 @@ from pfp.render import (
     linear_to_srgb8,
     render_all,
     render_frame,
+    render_linear,
     scene_dict,
     select_variant,
 )
@@ -294,3 +295,22 @@ def test_render_all_removes_folders_of_dropped_cameras(tiny_cfg: Config, tmp_pat
     assert not first.frame_paths[1][0].parent.exists()
     assert (tmp_path / "side" / "00002.png").is_file()
     assert (tmp_path / "notes").is_dir() and first.frame_paths[0][0].is_file()
+
+
+@pytest.mark.render
+@pytest.mark.parametrize("cam_index", [0, 1])
+def test_default_lighting_neither_clips_nor_blackens_the_ball(cam_index: int) -> None:
+    cfg = load_config(DEFAULT_CONFIG)
+    select_variant(cfg.render.variants)
+    center = np.array([1.0, 0.15, 1.8])  # near the apex of the default toss
+    seed = frame_seed(cfg.seed, cam_index, 0)
+    rgba = render_linear(scene_dict(cfg, cam_index, center, seed), seed)
+    cam = Camera.from_config(cfg.cameras.cameras[cam_index], cfg.cameras.resolution)
+    v, u = np.indices(rgba.shape[:2])
+    radius_px = cam.K[0, 0] * cfg.ball.radius / np.linalg.norm(center - cam.center)
+    inside = np.hypot(u - cam.project(center)[0, 0], v - cam.project(center)[0, 1]) < radius_px - 1
+    ball = rgba[inside, :3]
+    assert inside.sum() > 50
+    # Percentiles, so single Monte Carlo outliers do not count.
+    assert np.percentile(ball.max(axis=1), 95) < 1.0  # lit side does not saturate
+    assert np.percentile(ball[:, 0], 5) > 0.1  # unlit side still clearly orange

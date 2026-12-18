@@ -26,11 +26,11 @@ cameras:
       fov_deg: 50
 render:
   variants: [llvm_ad_rgb, scalar_rgb]   # first available is used
-  integrator: direct
+  integrator: path                      # direct leaves the unlit underside black
   spp: 16
   light_position: [2.0, -2.0, 6.0]
-  light_intensity: 400.0
-  ambient: 0.15
+  light_intensity: 40.0           # W/sr; 400 saturates the ball
+  ambient: 0.3
   background_rgb: [0.5, 0.5, 0.5]
 sensor:
   noise_sigma: 1.0      # in 8-bit units; 0 disables

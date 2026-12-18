@@ -51,6 +51,12 @@ Choices made where SPEC.md was ambiguous, contradictory, or not implementable as
   alpha channel gives geometry coverage, and `background_rgb` is composited behind it in linear
   RGB, so the ambient level only lights the scene.
 - Config colours (`color_rgb`, `background_rgb`) are linear RGB; frames are 8-bit sRGB PNGs.
+- **Default lighting tuned** (SPEC §6.1 example values changed): `integrator: path`,
+  `light_intensity: 40`, `ambient: 0.3`. With the example values (direct, 400, 0.15) the lit
+  side saturates (linear red up to 6.8) and `direct` leaves the unlit underside black, which
+  shifts the measured centroid by up to 0.6 px. With the tuned values 95% of ball pixels stay
+  below 1 and above 0.1 in linear red, and the centroid stays within 0.2 px. The path integrator costs about the same
+  (35 ms per 640x480 frame at 16 spp).
 
 ### Sensor model
 - Noise is added to the 8-bit sRGB values (SPEC §6.5: sigma "in 8-bit units"), then rounded
