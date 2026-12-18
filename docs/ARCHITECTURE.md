@@ -52,6 +52,15 @@ Choices made where SPEC.md was ambiguous, contradictory, or not implementable as
   RGB, so the ambient level only lights the scene.
 - Config colours (`color_rgb`, `background_rgb`) are linear RGB; frames are 8-bit sRGB PNGs.
 
+### Sensor model
+- Noise is added to the 8-bit sRGB values (SPEC §6.5: sigma "in 8-bit units"), then rounded
+  and clipped. Each frame's generator is seeded from (seed, `NOISE_STREAM`, camera, frame),
+  apart from the render sampler seeds.
+- `degrade_all` writes the degraded frames itself, as SPEC §6.5 asks, although SPEC §12.7 lists
+  other modules for I/O. Degraded frames are regenerated on every run: about 25 ms per
+  640x480 frame, much less than rendering, so they are not cached. With sigma 0 the PNGs are
+  copied byte for byte.
+
 ### File I/O helpers
 - `pfp/storage.py` holds the shared file helpers (atomic writes, PNG read/write, content keys)
   used by the I/O stages of SPEC §12.7. Writes go to a hidden `.tmp` file that is flushed to
