@@ -81,3 +81,32 @@ def test_dlt_is_well_conditioned_far_from_the_origin(cameras: list[Camera]) -> N
 def test_rejects_wrong_pixel_shape(cameras: list[Camera]) -> None:
     with pytest.raises(ValueError, match=r"pixels must be \(2, N, 2\)"):
         triangulate(cameras, np.zeros((3, 4, 2)))
+
+
+@pytest.mark.parametrize("refine", [False, True])
+def test_inconsistent_pairs_give_nan_instead_of_crashing(
+    cameras: list[Camera], refine: bool
+) -> None:
+    beside = CameraConfig(
+        name="beside", position=(1.5, -5.0, 1.6), look_at=(1.0, 0.0, 1.5), up=(0, 0, 1), fov_deg=50
+    )
+    views = [cameras[0], Camera.from_config(beside, (640, 480))]
+    pixels = np.random.default_rng(0).uniform([0, 0], [640, 480], (2, 100, 2))
+    result = triangulate(views, pixels, refine=refine)
+    finite = np.isfinite(result.points).all(axis=1)
+    assert 0 < finite.sum() < 100  # some pairs land behind a camera
+    for cam in views:
+        assert (cam.to_camera(result.points[finite])[:, 2] > 0).all()
+
+
+def test_dlt_needs_two_views(cameras: list[Camera]) -> None:
+    with pytest.raises(ValueError, match="at least 2 views, got 1"):
+        triangulate_dlt(cameras[:1], [[320.0, 240.0]])
+
+
+def test_result_arrays_are_read_only(cameras: list[Camera]) -> None:
+    result = triangulate(cameras, project_all(cameras, random_points(2)))
+    with pytest.raises(ValueError, match="read-only"):
+        result.points[0, 0] = 1.0
+    with pytest.raises(ValueError, match="read-only"):
+        result.reprojection_errors[0, 0] = 1.0

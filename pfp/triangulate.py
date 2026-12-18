@@ -4,6 +4,7 @@ Each point is first estimated by the linear DLT, with every view's pixels mapped
 and every equation scaled to unit norm so the system is well conditioned. It is then
 optionally refined by minimising the reprojection error in pixels with
 `scipy.optimize.least_squares`. Views where the ball was not measured (NaN pixels) are left out.
+A point that lands behind one of its cameras (inconsistent measurements) is returned as NaN.
 """
 
 from __future__ import annotations
@@ -26,8 +27,15 @@ MIN_VIEWS = 2  #: views needed to triangulate a point
 class Triangulation:
     """3D points estimated from several views, with their reprojection errors."""
 
-    points: FloatArray  #: (N, 3) world positions (m); NaN where fewer than 2 views measured
+    points: FloatArray  #: (N, 3) world positions (m); NaN where not triangulable
     reprojection_errors: FloatArray  #: (N, V) pixel distance per view; NaN where not measured
+
+    def __post_init__(self) -> None:
+        """Store read-only float64 copies of the arrays."""
+        for field in ("points", "reprojection_errors"):
+            value = np.array(getattr(self, field), dtype=np.float64)
+            value.flags.writeable = False
+            object.__setattr__(self, field, value)
 
 
 def _normalising_transform(cam: Camera) -> FloatArray:
@@ -40,9 +48,17 @@ def _normalising_transform(cam: Camera) -> FloatArray:
 def triangulate_dlt(cameras: Sequence[Camera], pixels: npt.ArrayLike) -> FloatArray:
     """Return the linear (DLT) estimate of one world point (m) seen at ``pixels``.
 
-    ``pixels`` is (V, 2), one (u, v) per camera, all finite; V >= 2.
+    ``pixels`` is (V, 2), one (u, v) per camera, all finite. The result may be non-finite or
+    behind a camera when the measurements are inconsistent.
+
+    Raises
+    ------
+    ValueError
+        If fewer than `MIN_VIEWS` views are given.
     """
     uv = np.asarray(pixels, dtype=np.float64)
+    if len(uv) < MIN_VIEWS:
+        raise ValueError(f"need at least {MIN_VIEWS} views, got {len(uv)}")
     rows = []
     for cam, (u, v) in zip(cameras, uv, strict=True):
         norm = _normalising_transform(cam)
@@ -71,14 +87,19 @@ def refine_point(cameras: Sequence[Camera], pixels: npt.ArrayLike, start: FloatA
     return result
 
 
+def _in_front(cameras: Sequence[Camera], point: FloatArray) -> bool:
+    """Return whether ``point`` is finite and in front of every camera."""
+    return bool(np.isfinite(point).all()) and all(cam.to_camera(point)[0, 2] > 0 for cam in cameras)
+
+
 def triangulate(
     cameras: Sequence[Camera], pixels: npt.ArrayLike, *, refine: bool = True
 ) -> Triangulation:
     """Triangulate N points from their pixels in V cameras.
 
     ``pixels`` is (V, N, 2) in our pixel convention; NaN marks a view that did not measure the
-    point. Points measured in fewer than 2 views come back as NaN. ``refine`` adds the
-    reprojection-error refinement after the DLT.
+    point. Points measured in fewer than 2 views, or landing behind a camera that measured them,
+    come back as NaN. ``refine`` adds the reprojection-error refinement after the DLT.
 
     Raises
     ------
@@ -96,7 +117,10 @@ def triangulate(
             continue
         views = [cam for cam, ok in zip(cameras, seen, strict=True) if ok]
         point = triangulate_dlt(views, uv[seen, i])
-        points[i] = refine_point(views, uv[seen, i], point) if refine else point
+        if refine and _in_front(views, point):
+            point = refine_point(views, uv[seen, i], point)
+        if _in_front(views, point):
+            points[i] = point
     errors = np.stack(
         [np.linalg.norm(cam.project(points) - uv[c], axis=1) for c, cam in enumerate(cameras)],
         axis=1,
