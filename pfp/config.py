@@ -21,8 +21,12 @@ QUICK_RESOLUTION = (320, 240)
 QUICK_FPS = 30.0
 QUICK_SPP = 4
 MIN_CAMERAS = 2
-_NAME_PATTERN = re.compile(r"[A-Za-z0-9_.-]+")
+MIN_FRAMES = 3  # a constant-acceleration fit has 3 unknowns per axis
+SUPPORTED_INTEGRATORS = ("direct", "path")
+_NAME_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*")
+_YAML_EXPONENT_STRING = re.compile(r"[-+]?(\d+\.?\d*|\.\d+)[eE][-+]?\d+")
 _PARALLEL_TOLERANCE = 1e-9
+_FRAME_TIME_TOLERANCE = 1e-9  # s, absorbs rounding in duration * fps
 
 
 class ConfigError(ValueError):
@@ -170,7 +174,7 @@ class _Section:
 
     def finish(self) -> None:
         """Raise if the mapping holds keys that were never read."""
-        unknown = sorted(set(self._data) - self._used)
+        unknown = sorted(str(k) for k in set(self._data) - self._used)
         if unknown:
             raise ConfigError(f"{self._path or 'config'}: unknown field(s) {', '.join(unknown)}")
 
@@ -179,23 +183,18 @@ def _as_number(value: object, where: str) -> float:
     """Return ``value`` as a finite float, or raise with a hint for YAML exponent strings."""
     if isinstance(value, bool) or not isinstance(value, int | float):
         hint = (
-            " (YAML needs a decimal point in exponents, e.g. 5.0e-4)"
-            if _looks_numeric(value)
+            " (YAML 1.1 reads exponents as numbers only with a dot and a sign, e.g. 5.0e-4)"
+            if isinstance(value, str) and _YAML_EXPONENT_STRING.fullmatch(value)
             else ""
         )
         raise ConfigError(f"{where}: expected a number, got {value!r}{hint}")
-    if not math.isfinite(value):
-        raise ConfigError(f"{where}: must be finite, got {value!r}")
-    return float(value)
-
-
-def _looks_numeric(value: object) -> bool:
-    """Return True for a string that Python, but not YAML 1.1, would read as a number."""
     try:
-        float(str(value))
-    except ValueError:
-        return False
-    return isinstance(value, str)
+        number = float(value)
+    except OverflowError:
+        raise ConfigError(f"{where}: too large, got {value!r}") from None
+    if not math.isfinite(number):
+        raise ConfigError(f"{where}: must be finite, got {value!r}")
+    return number
 
 
 def _require(condition: bool, where: str, message: str, value: object) -> None:
@@ -217,9 +216,12 @@ def _rgb(section: _Section, key: str) -> RGB:
 
 
 def _check_name(name: str, where: str) -> None:
-    """Reject names that are unsafe as directory names."""
+    """Reject names that are unsafe as directory names (including '.' and '..')."""
     _require(
-        bool(_NAME_PATTERN.fullmatch(name)), where, "use only letters, digits, '_', '.', '-'", name
+        bool(_NAME_PATTERN.fullmatch(name)),
+        where,
+        "start with a letter or digit and use only letters, digits, '_', '.', '-'",
+        name,
     )
 
 
@@ -334,6 +336,12 @@ def _parse_render(s: _Section) -> RenderConfig:
         ambient=s.number("ambient"),
         background_rgb=_rgb(s, "background_rgb"),
     )
+    _require(
+        render.integrator in SUPPORTED_INTEGRATORS,
+        s.where("integrator"),
+        f"must be one of {', '.join(SUPPORTED_INTEGRATORS)}",
+        render.integrator,
+    )
     _require(render.spp >= 1, s.where("spp"), "must be >= 1", render.spp)
     _require(
         render.light_intensity >= 0,
@@ -388,18 +396,73 @@ def parse_config(data: object) -> Config:
         detect=_parse_detect(root.section("detect")),
     )
     root.finish()
+    _check_timing(config)
     return config
+
+
+def frame_count(duration: float, fps: float) -> int:
+    """Return the number of camera frames at t_k = k / fps with t_k <= duration (k >= 0)."""
+    return math.floor(duration * fps + _FRAME_TIME_TOLERANCE) + 1
+
+
+def _check_timing(config: Config) -> None:
+    """Check rules that span sections: frame count and timestep vs frame period."""
+    n = frame_count(config.sim.duration, config.cameras.fps)
+    _require(
+        n >= MIN_FRAMES,
+        "sim.duration",
+        f"gives {n} frame(s) at cameras.fps={config.cameras.fps:g}; at least {MIN_FRAMES} needed",
+        config.sim.duration,
+    )
+    _require(
+        config.sim.timestep <= 1.0 / config.cameras.fps,
+        "sim.timestep",
+        "must not exceed the camera frame period 1 / cameras.fps",
+        config.sim.timestep,
+    )
+
+
+class _UniqueKeyLoader(yaml.SafeLoader):  # type: ignore[misc]  # PyYAML ships no type stubs
+    """YAML safe loader that rejects duplicate keys in a mapping."""
+
+
+def _construct_unique_mapping(loader: Any, node: Any, deep: bool = False) -> Any:
+    """Build a mapping like SafeLoader does, raising `ConfigError` on a repeated key."""
+    seen: set[object] = set()
+    for key_node, _ in node.value:
+        key = loader.construct_object(key_node, deep=deep)
+        if key in seen:
+            line = key_node.start_mark.line + 1
+            raise ConfigError(f"duplicate key {key!r} at line {line}")
+        seen.add(key)
+    return loader.construct_mapping(node, deep=deep)
+
+
+_UniqueKeyLoader.add_constructor(
+    yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _construct_unique_mapping
+)
 
 
 def load_config(path: str | Path) -> Config:
     """Read a YAML config file and validate it; see `parse_config` for the errors raised."""
     with Path(path).open(encoding="utf-8") as f:
-        data = yaml.safe_load(f)
+        try:
+            data = yaml.load(f, Loader=_UniqueKeyLoader)  # safe: SafeLoader subclass
+        except yaml.YAMLError as exc:
+            raise ConfigError(f"{path}: invalid YAML: {exc}") from exc
     return parse_config(data)
 
 
 def apply_quick(config: Config) -> Config:
-    """Return a copy with the fast settings of ``run_demo --quick`` (320x240, 30 fps, 4 spp)."""
+    """Return a copy with the fast settings of ``run_demo --quick`` (320x240, 30 fps, 4 spp).
+
+    Raises
+    ------
+    ConfigError
+        If the lower frame rate leaves too few frames for the experiment.
+    """
     cameras = dataclasses.replace(config.cameras, resolution=QUICK_RESOLUTION, fps=QUICK_FPS)
     render = dataclasses.replace(config.render, spp=QUICK_SPP)
-    return dataclasses.replace(config, cameras=cameras, render=render)
+    quick = dataclasses.replace(config, cameras=cameras, render=render)
+    _check_timing(quick)
+    return quick

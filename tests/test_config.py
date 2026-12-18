@@ -21,12 +21,14 @@ DEFAULT_CONFIG = Path(__file__).parents[1] / "configs" / "toss_basic.yaml"
 
 @pytest.fixture
 def raw() -> dict[str, Any]:
+    """Default config as plain YAML data, safe to mutate."""
     with DEFAULT_CONFIG.open() as f:
         data: dict[str, Any] = yaml.safe_load(f)
     return copy.deepcopy(data)
 
 
 def set_path(data: dict[str, Any], path: str, value: object) -> None:
+    """Set a nested value given a dotted path; numeric parts index lists."""
     *parents, last = path.split(".")
     node: Any = data
     for key in parents:
@@ -79,7 +81,13 @@ def test_apply_quick_overrides_only_speed_settings() -> None:
         ("cameras.list.1.up", [-5.0, -0.3, -0.1], "cameras.list[1].up: must be non-zero and not"),
         ("cameras.list.1.up", [0, 0, 0], "cameras.list[1].up: must be non-zero"),
         ("cameras.list.1.name", "cam_a", "cameras.list: camera names must be unique"),
-        ("cameras.list.1.name", "../x", "cameras.list[1].name: use only letters"),
+        ("cameras.list.1.name", "../x", "cameras.list[1].name: start with a letter"),
+        ("cameras.list.1.name", "..", "cameras.list[1].name: start with a letter"),
+        ("name", ".", "name: start with a letter"),
+        ("render.integrator", "dirrect", "render.integrator: must be one of direct, path"),
+        ("ball.mass", 10**400, "ball.mass: too large"),
+        ("sim.duration", 0.02, "sim.duration: gives 2 frame(s) at cameras.fps=60"),
+        ("sim.timestep", 0.02, "sim.timestep: must not exceed the camera frame period"),
         ("render.variants", [], "render.variants: expected a non-empty list"),
         ("render.integrator", "", "render.integrator: expected a non-empty string"),
         ("render.spp", 0, "render.spp: must be >= 1"),
@@ -125,8 +133,43 @@ def test_yaml_exponent_string_gets_a_hint(tmp_path: Path) -> None:
     text = DEFAULT_CONFIG.read_text().replace("timestep: 0.0005", "timestep: 5e-4")
     path = tmp_path / "cfg.yaml"
     path.write_text(text)
-    with pytest.raises(ConfigError, match="decimal point"):
+    with pytest.raises(ConfigError, match="with a dot and a sign"):
         load_config(path)
+
+
+def test_apply_quick_rejects_too_few_frames(raw: dict[str, Any]) -> None:
+    raw["sim"]["duration"] = 0.04  # 3 frames at 60 fps, 2 at 30 fps
+    cfg = parse_config(raw)
+    with pytest.raises(ConfigError, match="gives 2 frame"):
+        apply_quick(cfg)
+
+
+def test_non_string_unknown_key_rejected(raw: dict[str, Any]) -> None:
+    raw["ball"][True] = 1
+    with pytest.raises(ConfigError, match=r"ball: unknown field\(s\) True"):
+        parse_config(raw)
+
+
+def test_duplicate_yaml_key_rejected(tmp_path: Path) -> None:
+    text = DEFAULT_CONFIG.read_text().replace("  spp: 16\n", "  spp: 16\n  spp: 2\n")
+    path = tmp_path / "cfg.yaml"
+    path.write_text(text)
+    with pytest.raises(ConfigError, match="duplicate key 'spp'"):
+        load_config(path)
+
+
+def test_invalid_yaml_rejected(tmp_path: Path) -> None:
+    path = tmp_path / "cfg.yaml"
+    path.write_text("name: [unclosed\n")
+    with pytest.raises(ConfigError, match="invalid YAML"):
+        load_config(path)
+
+
+def test_exponent_hint_only_for_exponent_strings(raw: dict[str, Any]) -> None:
+    raw["render"]["light_intensity"] = "inf"
+    with pytest.raises(ConfigError) as info:
+        parse_config(raw)
+    assert "exponent" not in str(info.value)
 
 
 def test_non_mapping_document_rejected() -> None:
