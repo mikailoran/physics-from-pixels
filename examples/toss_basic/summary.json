@@ -1,0 +1,97 @@
+{
+  "n_frames": 52,
+  "position_error_rms_mm": 0.6471814585920262,
+  "position_error_max_mm": 0.8943578784638333,
+  "p0": [
+    0.000240704299040005,
+    -0.00018043063421601963,
+    1.0003705364343527
+  ],
+  "v0": [
+    1.9992615415848272,
+    0.29976015070447903,
+    4.000725088528809
+  ],
+  "a": [
+    0.001783770853742676,
+    0.000438677422903779,
+    -9.81176787157419
+  ],
+  "g_est": 9.811768043524665,
+  "g_true": 9.81,
+  "g_rel_error_pct": 0.018022869772323903,
+  "angle_to_down_deg": 0.01072668887194264,
+  "p0_error_mm": 0.4772745777042247,
+  "v0_error_mm_s": 1.0623567621624355,
+  "frames_ball_outside": 0,
+  "camera_ray_error_rad": 5.69912057902948e-08,
+  "cameras": [
+    {
+      "name": "cam_a",
+      "detection_rate": 1.0,
+      "detection_error_rms_px": 0.07817276845790319,
+      "detection_error_max_px": 0.1361841007638395,
+      "detection_bias_px": [
+        0.01850028280402136,
+        -0.061089497915468464
+      ],
+      "reprojection_rms_px": 0.023454807009129195
+    },
+    {
+      "name": "cam_b",
+      "detection_rate": 1.0,
+      "detection_error_rms_px": 0.08427807035657954,
+      "detection_error_max_px": 0.12382964874526552,
+      "detection_bias_px": [
+        -0.03137304773572133,
+        -0.06269983147983173
+      ],
+      "reprojection_rms_px": 0.023413230230337548
+    }
+  ],
+  "checks": [
+    {
+      "name": "camera rays match Mitsuba (rad)",
+      "value": 5.69912057902948e-08,
+      "comparison": "<",
+      "limit": 1e-05,
+      "passed": true
+    },
+    {
+      "name": "ball outside an image (frames)",
+      "value": 0.0,
+      "comparison": "==",
+      "limit": 0.0,
+      "passed": true
+    },
+    {
+      "name": "detection rate (min over cameras)",
+      "value": 1.0,
+      "comparison": ">=",
+      "limit": 1.0,
+      "passed": true
+    },
+    {
+      "name": "3D RMS error (mm)",
+      "value": 0.6471814585920262,
+      "comparison": "<",
+      "limit": 5.0,
+      "passed": true
+    },
+    {
+      "name": "g relative error (%)",
+      "value": 0.018022869772323903,
+      "comparison": "<",
+      "limit": 2.0,
+      "passed": true
+    },
+    {
+      "name": "angle of a to -z (deg)",
+      "value": 0.01072668887194264,
+      "comparison": "<",
+      "limit": 1.0,
+      "passed": true
+    }
+  ],
+  "passed": true
+}

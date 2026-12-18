@@ -1,0 +1,21 @@
+{
+  "config_path": "configs/toss_basic.yaml",
+  "config_sha256": "d7ad71ff596c9045c60cb747787c040b12dff6396c66a44c5a823d2c7bd2495c",
+  "config_text": "name: toss_basic\nseed: 42\nball:\n  radius: 0.05          # m\n  mass: 0.2             # kg\n  color_rgb: [0.95, 0.45, 0.05]   # orange, linear RGB reflectance\nlaunch:\n  position: [0.0, 0.0, 1.0]       # m\n  velocity: [2.0, 0.3, 4.0]       # m/s\nsim:\n  timestep: 0.0005                # s\n  duration: 0.85                  # s, must end before ball reaches the ground\ncameras:\n  fps: 60\n  resolution: [640, 480]\n  list:\n    - name: cam_a\n      position: [1.0, -5.0, 1.6]\n      look_at: [1.0, 0.0, 1.5]\n      up: [0, 0, 1]\n      fov_deg: 50\n    - name: cam_b\n      position: [6.0, 0.3, 1.6]\n      look_at: [1.0, 0.0, 1.5]\n      up: [0, 0, 1]\n      fov_deg: 50\nrender:\n  variants: [llvm_ad_rgb, scalar_rgb]   # first available is used\n  integrator: path                      # direct leaves the unlit underside black\n  spp: 16\n  light_position: [2.0, -2.0, 6.0]\n  light_intensity: 40.0           # W/sr; 400 saturates the ball\n  ambient: 0.3\n  background_rgb: [0.5, 0.5, 0.5]\nsensor:\n  noise_sigma: 1.0      # in 8-bit units; 0 disables\ndetect:\n  min_area_px: 6\n",
+  "quick": false,
+  "seed": 42,
+  "mitsuba_variant": "llvm_ad_rgb",
+  "python_version": "3.14.8",
+  "library_versions": {
+    "drjit": "1.5.0",
+    "matplotlib": "3.11.2",
+    "mitsuba": "3.9.1",
+    "mujoco-core": "4.2.0",
+    "numpy": "2.5.5",
+    "PyYAML": "6.0.5",
+    "scipy": "1.18.1"
+  },
+  "started_at": "2026-12-18T02:02:15+00:00",
+  "finished_at": "2026-12-18T02:02:21+00:00",
+  "git_commit": "b370898bd28f53328b8ff9406caf2aacfaf2a44e"
+}
