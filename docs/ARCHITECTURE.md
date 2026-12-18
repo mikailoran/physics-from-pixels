@@ -93,6 +93,16 @@ Choices made where SPEC.md was ambiguous, contradictory, or not implementable as
 - `evaluate.py` builds the `summary.json` text and `report.py` writes it, so file I/O stays in
   the report stage (SPEC §12.7).
 
+### Manifest
+- The config file is read once (`read_config_source`) and parsed from that text
+  (`parse_config_yaml`), so the verbatim text and SHA-256 in `manifest.json` are exactly what
+  the run used. The hash covers the file's bytes, matching `sha256sum`.
+- The manifest also records `quick`: `--quick` overrides resolution, fps and spp, so the
+  config text alone would not reproduce a quick run.
+- Library versions cover the runtime dependencies in `requirements.txt`. The git commit is
+  read only when the package runs from the top of a git checkout (`git rev-parse HEAD`,
+  local, no network); otherwise it is `null`. Times are ISO 8601 in UTC.
+
 ### File I/O helpers
 - `pfp/storage.py` holds the shared file helpers (atomic writes, PNG read/write, content keys)
   used by the I/O stages of SPEC §12.7. Writes go to a hidden `.tmp` file that is flushed to

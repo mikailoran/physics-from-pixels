@@ -14,6 +14,7 @@ from pfp.config import (
     apply_quick,
     load_config,
     parse_config,
+    parse_config_yaml,
 )
 
 DEFAULT_CONFIG = Path(__file__).parents[1] / "configs" / "toss_basic.yaml"
@@ -164,6 +165,15 @@ def test_invalid_yaml_rejected(tmp_path: Path) -> None:
     path.write_text("name: [unclosed\n")
     with pytest.raises(ConfigError, match="invalid YAML"):
         load_config(path)
+
+
+def test_yaml_text_parses_like_the_file() -> None:
+    assert parse_config_yaml(DEFAULT_CONFIG.read_text()) == load_config(DEFAULT_CONFIG)
+
+
+def test_invalid_yaml_text_names_its_source() -> None:
+    with pytest.raises(ConfigError, match=r"^exp\.yaml: invalid YAML"):
+        parse_config_yaml("name: [unclosed\n", "exp.yaml")
 
 
 def test_exponent_hint_only_for_exponent_strings(raw: dict[str, Any]) -> None:
