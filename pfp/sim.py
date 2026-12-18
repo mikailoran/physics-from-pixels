@@ -7,7 +7,6 @@ truth equals the analytic parabola to rounding error.
 
 from __future__ import annotations
 
-import dataclasses
 import itertools
 import json
 import logging
@@ -174,16 +173,21 @@ def sim_cache_key(config: Config) -> str:
     """Return the content key of every input that can change ``gt.json`` or the clearance check.
 
     Ball colour, cameras other than their frame rate, rendering and later stages are excluded.
+    Values are converted to float, so ``2`` and ``2.0`` give the same key.
     """
+    launch, sim = config.launch, config.sim
     return content_key(
         {
             "version": SIM_CACHE_VERSION,
             "mujoco": mujoco.__version__,
-            "ball": {"radius": config.ball.radius, "mass": config.ball.mass},
-            "launch": dataclasses.asdict(config.launch),
-            "sim": dataclasses.asdict(config.sim),
-            "fps": config.cameras.fps,
-            "gravity": STANDARD_GRAVITY,
+            "integrator": INTEGRATOR,
+            "frame_sampling": FRAME_SAMPLING,
+            "min_ground_clearance": MIN_GROUND_CLEARANCE,
+            "gravity": [float(g) for g in STANDARD_GRAVITY],
+            "ball": [float(config.ball.radius), float(config.ball.mass)],
+            "launch": [[float(v) for v in launch.position], [float(v) for v in launch.velocity]],
+            "sim": [float(sim.timestep), float(sim.duration)],
+            "fps": float(config.cameras.fps),
         }
     )
 
@@ -206,7 +210,7 @@ def load_or_simulate(config: Config, path: Path, *, force: bool = False) -> SimO
             if isinstance(stored, dict) and stored.get("cache_key") == key:
                 logger.info("Reusing ground truth from %s (inputs unchanged)", path)
                 return SimOutcome(gt=gt_from_dict(stored), reused=True)
-        except (ValueError, KeyError, TypeError) as exc:
+        except (OSError, ValueError, KeyError, TypeError) as exc:
             logger.warning("Ignoring unreadable %s: %s", path, exc)
     logger.info("Simulating toss (%s)", "forced" if force else "inputs changed or no cache")
     gt = simulate(config)

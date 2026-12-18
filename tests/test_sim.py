@@ -6,6 +6,7 @@ import mujoco
 import numpy as np
 import pytest
 
+from pfp import sim
 from pfp.config import Config, LaunchConfig, SimConfig, load_config
 from pfp.sim import (
     MIN_GROUND_CLEARANCE,
@@ -19,6 +20,7 @@ from pfp.sim import (
     load_gt,
     load_or_simulate,
     save_gt,
+    sim_cache_key,
     simulate,
 )
 
@@ -206,3 +208,29 @@ def test_cache_does_not_skip_clearance_check(small: Config, tmp_path: Path) -> N
     )
     with pytest.raises(SimulationError):
         load_or_simulate(too_low, path)
+
+
+def test_cache_key_ignores_int_vs_float(small: Config) -> None:
+    as_ints = dataclasses.replace(
+        small,
+        launch=dataclasses.replace(small.launch, velocity=(2, 0, 4)),  # type: ignore[arg-type]
+    )
+    as_floats = dataclasses.replace(
+        small, launch=dataclasses.replace(small.launch, velocity=(2.0, 0.0, 4.0))
+    )
+    assert sim_cache_key(as_ints) == sim_cache_key(as_floats)
+
+
+def test_cache_key_covers_simulation_constants(
+    small: Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    before = sim_cache_key(small)
+    monkeypatch.setattr(sim, "MIN_GROUND_CLEARANCE", 0.05)
+    assert sim_cache_key(small) != before
+
+
+def test_unreadable_cache_file_recomputes(small: Config, tmp_path: Path) -> None:
+    path = tmp_path / "gt.json"
+    path.mkdir()  # a directory where the file should be: reading raises IsADirectoryError
+    with pytest.raises(IsADirectoryError):
+        load_or_simulate(small, path)  # the read is tolerated; the atomic save then fails loudly
