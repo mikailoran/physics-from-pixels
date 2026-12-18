@@ -1,0 +1,52 @@
+# Local hooks only: no network. Tools come from the active virtual environment
+# (`unsupported` is pre-commit's name for the former `system` language).
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-format
+        name: ruff format --check
+        entry: ruff format --check
+        language: unsupported
+        types: [python]
+      - id: ruff-check
+        name: ruff check
+        entry: ruff check
+        language: unsupported
+        types: [python]
+      - id: mypy
+        name: mypy pfp
+        entry: mypy pfp
+        language: unsupported
+        types: [python]
+        pass_filenames: false
+      - id: pytest-quick
+        name: pytest -m "not render"
+        entry: pytest -m "not render" -q --no-cov
+        language: unsupported
+        pass_filenames: false
+        always_run: true
+      - id: trailing-whitespace
+        name: no trailing whitespace
+        entry: '[ \t]+$'
+        language: pygrep
+        types: [text]
+      - id: end-of-file-newline
+        name: files end with a newline
+        entry: '[^\n]\Z'
+        args: [--multiline]
+        language: pygrep
+        types: [text]
+      - id: check-yaml
+        name: YAML files parse
+        entry: python -c "import sys, yaml; [yaml.safe_load(open(f, encoding='utf-8')) for f in sys.argv[1:]]"
+        language: unsupported
+        types: [yaml]
+      - id: large-files
+        name: no files over 1 MB outside examples/
+        entry: >-
+          python -c "import os, sys;
+          big = [f for f in sys.argv[1:] if os.path.getsize(f) > 1_000_000];
+          [print(f, 'is over 1 MB') for f in big];
+          sys.exit(1 if big else 0)"
+        language: unsupported
+        exclude: ^examples/

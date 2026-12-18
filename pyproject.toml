@@ -1,0 +1,53 @@
+[project]
+name = "physics-from-pixels"
+version = "0.1.0"
+description = "Identify the dynamics of known objects from calibrated multi-camera video, validated on virtual experiments."
+requires-python = ">=3.12"
+license = "MIT"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "UP", "N", "SIM", "NPY", "RUF", "D"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "numpy"
+
+[tool.ruff.lint.pep8-naming]
+# Standard multi-view geometry symbols (intrinsics, rotation, projection, image size).
+extend-ignore-names = ["K", "R", "P", "W", "H"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D"]
+
+[tool.mypy]
+strict = true
+python_version = "3.12"
+files = ["pfp"]
+
+[[tool.mypy.overrides]]
+module = ["mujoco", "mujoco.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["mitsuba", "mitsuba.*", "drjit", "drjit.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["scipy", "scipy.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["yaml"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+markers = ["render: needs Mitsuba (sensor construction or rendering); excluded from quick runs"]
+addopts = "--cov=pfp --cov-report=term-missing --cov-fail-under=80"
+
+[tool.coverage.run]
+source = ["pfp"]

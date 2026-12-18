@@ -1,0 +1,8 @@
+# Development tools, exact pins (see SPEC.md §12).
+# mypy is held at 1.15.0: later releases depend on pathspec (MPL-2.0).
+mypy==1.15.0
+pip-licenses==6.0.2
+pre-commit==4.7.0
+pytest==9.2.0
+pytest-cov==7.1.0
+ruff==0.17.8
