@@ -31,7 +31,7 @@ MIN_DETECTION_RATE = 1.0  #: SPEC §7.6: every frame detected in every camera
 MAX_POSITION_RMS_MM = 5.0  #: SPEC §7.6: 3D RMS error
 MAX_G_REL_ERROR_PCT = 2.0  #: SPEC §7.6: relative error of g
 MAX_ANGLE_TO_DOWN_DEG = 1.0  #: SPEC §7.6: angle between a and -z
-_M_TO_MM = 1000.0
+M_TO_MM = 1000.0  #: millimetres per metre
 _PIXEL_EDGE = 0.5  # pixel centres are integers, so the image spans -0.5 .. W - 0.5
 
 
@@ -168,7 +168,7 @@ def evaluate(
         raise ValueError(f"expected detections for {len(cameras)} cameras x {n_frames} frames")
     if triangulation.points.shape != (n_frames, 3):
         raise ValueError(f"expected {n_frames} triangulated points")
-    errors_mm = np.linalg.norm(triangulation.points - gt.positions, axis=1) * _M_TO_MM
+    errors_mm = np.linalg.norm(triangulation.points - gt.positions, axis=1) * M_TO_MM
     g_true = float(np.linalg.norm(gt.gravity))
     per_camera = tuple(
         _camera_metrics(cam, dets, gt, triangulation.reprojection_errors[:, c])
@@ -223,8 +223,8 @@ def evaluate(
         g_true=g_true,
         g_rel_error_pct=g_rel,
         angle_to_down_deg=fit.angle_to_down_deg,
-        p0_error_mm=float(np.linalg.norm(fit.p0 - gt.launch_position)) * _M_TO_MM,
-        v0_error_mm_s=float(np.linalg.norm(fit.v0 - gt.launch_velocity)) * _M_TO_MM,
+        p0_error_mm=float(np.linalg.norm(fit.p0 - gt.launch_position)) * M_TO_MM,
+        v0_error_mm_s=float(np.linalg.norm(fit.v0 - gt.launch_velocity)) * M_TO_MM,
         frames_ball_outside=outside,
         camera_ray_error_rad=camera_ray_error_rad,
         cameras=per_camera,

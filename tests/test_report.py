@@ -13,6 +13,8 @@ from pfp.detect import MISSING, Detection
 from pfp.evaluate import evaluate
 from pfp.identify import BallisticFit, fit_ballistic
 from pfp.report import (
+    OVERLAY_SIZE_PX,
+    crop_start,
     overlay_name,
     plot_overlay,
     plot_overlays,
@@ -130,12 +132,44 @@ def test_overlay_is_written_with_or_without_detection(tmp_path: Path, detection:
     assert_png(path)
 
 
-@pytest.mark.parametrize("gt_uv", [(0.0, 0.0), (63.0, 47.0), (-50.0, 1000.0)])
-def test_overlay_crop_stays_valid_at_and_beyond_the_border(
-    tmp_path: Path, gt_uv: tuple[float, float]
+@pytest.mark.parametrize(
+    ("centre", "extent", "expected"),
+    [
+        (32.0, 64, 32 - OVERLAY_SIZE_PX // 2),
+        (32.4, 64, 32 - OVERLAY_SIZE_PX // 2),
+        (0.0, 64, 0),
+        (-50.0, 64, 0),
+        (63.0, 64, 64 - OVERLAY_SIZE_PX),
+        (1e12, 64, 64 - OVERLAY_SIZE_PX),
+        (10.0, OVERLAY_SIZE_PX - 5, 0),
+    ],
+)
+def test_crop_is_centred_and_kept_inside_the_image(
+    centre: float, extent: int, expected: int
+) -> None:
+    assert crop_start(centre, extent) == expected
+
+
+@pytest.mark.parametrize("centre", [np.nan, np.inf, -np.inf])
+def test_crop_without_a_finite_centre_is_centred_on_the_image(centre: float) -> None:
+    assert crop_start(centre, 101) + OVERLAY_SIZE_PX // 2 == 50
+
+
+@pytest.mark.parametrize(
+    ("gt_uv", "detection"),
+    [
+        ((0.0, 0.0), MISSING),
+        ((-50.0, 1000.0), Detection(True, 30.0, 20.0, 40)),
+        ((np.nan, np.nan), Detection(True, 30.0, 20.0, 40)),
+        ((np.nan, np.nan), MISSING),
+    ],
+    ids=["corner", "outside", "behind-camera", "behind-camera-missing"],
+)
+def test_overlay_is_written_at_and_beyond_the_border(
+    tmp_path: Path, gt_uv: tuple[float, float], detection: Detection
 ) -> None:
     path = tmp_path / "overlay.png"
-    plot_overlay(grey_image(), gt_uv, MISSING, "edge", path)
+    plot_overlay(grey_image(), gt_uv, detection, "edge", path)
     assert_png(path)
 
 

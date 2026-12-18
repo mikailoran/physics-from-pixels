@@ -17,7 +17,7 @@ from matplotlib.figure import Figure
 from matplotlib.patches import Rectangle
 
 from pfp.detect import Detection
-from pfp.evaluate import Summary, summary_to_json
+from pfp.evaluate import M_TO_MM, Summary, summary_to_json
 from pfp.identify import BallisticFit
 from pfp.sim import GroundTruth
 from pfp.storage import atomic_write_text, atomic_write_with, read_png
@@ -40,6 +40,7 @@ MARKER_PT = 4.5  #: ~9 px at DPI
 RING_PT = 1.0  #: ~2 px surface ring around markers
 FONT_PT = 9
 OVERLAY_HALF_PX = 12  #: half size of the zoomed crop around the ball
+OVERLAY_SIZE_PX = 2 * OVERLAY_HALF_PX + 1  #: side of the zoomed crop
 FIT_SAMPLES = 200  #: points along the fitted curve
 
 
@@ -82,7 +83,7 @@ def plot_trajectory(
     measured = triangulation.points
     t_fit = np.linspace(gt.frame_times[0], gt.frame_times[-1], FIT_SAMPLES)
     fitted = fit.position(t_fit)
-    errors_mm = np.linalg.norm(measured - gt.positions, axis=1) * 1000.0
+    errors_mm = np.linalg.norm(measured - gt.positions, axis=1) * M_TO_MM
 
     fig = Figure(figsize=(12, 4), facecolor=SURFACE, layout="constrained")
     views = fig.subplots(1, 3, width_ratios=[1.2, 1.0, 1.0])
@@ -115,7 +116,15 @@ def plot_trajectory(
         )
         ax.set_aspect("equal", adjustable="datalim")
         _style(ax, f"Side view ({label[0]}-z)", label, "z (m)")
-    views[0].legend(frameon=False, fontsize=FONT_PT, labelcolor=INK_SECONDARY, loc="lower center")
+    # Legend above the panels, so it never covers a path
+    fig.legend(
+        *views[0].get_legend_handles_labels(),
+        loc="outside upper center",
+        ncols=3,
+        frameon=False,
+        fontsize=FONT_PT,
+        labelcolor=INK_SECONDARY,
+    )
 
     ax = views[2]
     ax.plot(
@@ -135,6 +144,42 @@ def plot_trajectory(
     _save(fig, path)
 
 
+def crop_start(centre: float, extent: int) -> int:
+    """Return the first pixel index of the zoom crop around ``centre`` (px) on one image axis.
+
+    The crop (``OVERLAY_SIZE_PX`` wide) stays inside an axis of ``extent`` pixels when it fits;
+    a non-finite ``centre`` gives the crop centred on the image.
+    """
+    if not np.isfinite(centre):
+        centre = (extent - 1) / 2
+    return int(np.clip(np.round(centre) - OVERLAY_HALF_PX, 0, max(extent - OVERLAY_SIZE_PX, 0)))
+
+
+def _mark_centres(ax: Axes, gt_uv: FloatArray, detection: Detection, scale: float) -> None:
+    """Mark the projected GT centre (+) and the detected centre (x) on ``ax``, when known."""
+    if np.all(np.isfinite(gt_uv)):
+        ax.plot(
+            *gt_uv,
+            ls="none",
+            marker="+",
+            ms=3 * MARKER_PT * scale,
+            mew=2 * LINE_PT * scale,
+            color=GT_COLOR,
+            label="projected ground truth",
+        )
+    if detection.found:
+        ax.plot(
+            detection.u,
+            detection.v,
+            ls="none",
+            marker="x",
+            ms=2.4 * MARKER_PT * scale,
+            mew=2 * LINE_PT * scale,
+            color=MEASURED_COLOR,
+            label="detected centre",
+        )
+
+
 def plot_overlay(
     image: ImageU8,
     gt_uv: npt.ArrayLike,
@@ -144,62 +189,59 @@ def plot_overlay(
 ) -> None:
     """Write one overlay PNG: the frame, and a zoom marking the GT and detected centres.
 
-    The full frame gets a box around the zoomed crop; the crop marks the projected GT centre
-    (+) and the detected centre (x). ``gt_uv`` is in pixels; a missing detection is noted.
+    Both panels mark the projected GT centre (+) and the detected centre (x); the full frame also
+    boxes the zoomed crop. ``gt_uv`` is in pixels (u, v), NaN when the ball centre is behind the
+    camera; a missing detection is noted in the caption.
     """
-    u, v = np.asarray(gt_uv, dtype=np.float64)
+    centre = np.asarray(gt_uv, dtype=np.float64)
     h, w = image.shape[:2]
-    left = int(np.clip(round(u) - OVERLAY_HALF_PX, 0, max(w - 2 * OVERLAY_HALF_PX - 1, 0)))
-    top = int(np.clip(round(v) - OVERLAY_HALF_PX, 0, max(h - 2 * OVERLAY_HALF_PX - 1, 0)))
-    size = 2 * OVERLAY_HALF_PX + 1
+    left, top = crop_start(centre[0], w), crop_start(centre[1], h)
 
     fig = Figure(figsize=(9, 3.6), facecolor=SURFACE, layout="constrained")
     full, zoom = fig.subplots(1, 2, width_ratios=[1.6, 1.0])
     full.imshow(image, interpolation="nearest")
     full.add_patch(
-        Rectangle((left - 0.5, top - 0.5), size, size, fill=False, edgecolor=INK, linewidth=LINE_PT)
+        Rectangle(
+            (left - 0.5, top - 0.5),
+            OVERLAY_SIZE_PX,
+            OVERLAY_SIZE_PX,
+            fill=False,
+            edgecolor=INK,
+            linewidth=LINE_PT,
+        )
     )
+    _mark_centres(full, centre, detection, scale=0.5)
+    # Keep the image extent even when a marker lies outside it
+    full.set_xlim(-0.5, w - 0.5)
+    full.set_ylim(h - 0.5, -0.5)
     full.set_axis_off()
     full.set_title(title, color=INK, fontsize=FONT_PT + 1, loc="left")
 
     zoom.imshow(image, interpolation="nearest")
-    zoom.set_xlim(left - 0.5, left + size - 0.5)
-    zoom.set_ylim(top + size - 0.5, top - 0.5)
-    zoom.plot(
-        u,
-        v,
-        ls="none",
-        marker="+",
-        ms=3 * MARKER_PT,
-        mew=2 * LINE_PT,
-        color=GT_COLOR,
-        label="projected ground truth",
-    )
-    if detection.found:
-        error = float(np.hypot(detection.u - u, detection.v - v))
-        zoom.plot(
-            detection.u,
-            detection.v,
-            ls="none",
-            marker="x",
-            ms=2.4 * MARKER_PT,
-            mew=2 * LINE_PT,
-            color=MEASURED_COLOR,
-            label="detected centre",
-        )
+    _mark_centres(zoom, centre, detection, scale=1.0)
+    zoom.set_xlim(left - 0.5, left + OVERLAY_SIZE_PX - 0.5)
+    zoom.set_ylim(top + OVERLAY_SIZE_PX - 0.5, top - 0.5)
+    if not np.all(np.isfinite(centre)):
+        caption = "Zoom: ball centre behind the camera"
+    elif detection.found:
+        error = float(np.hypot(detection.u - centre[0], detection.v - centre[1]))
         caption = f"Zoom: detection {error:.2f} px from ground truth"
     else:
         caption = "Zoom: ball not detected"
     _style(zoom, caption, "u (px)", "v (px)")
     zoom.grid(False)
-    # Legend beside the crop, so it never covers the ball
-    zoom.legend(
-        frameon=False,
-        fontsize=FONT_PT - 1,
-        labelcolor=INK_SECONDARY,
-        loc="upper left",
-        bbox_to_anchor=(1.02, 1.0),
-    )
+    handles, labels = zoom.get_legend_handles_labels()
+    if handles:
+        # Legend beside the crop, so it never covers the ball
+        zoom.legend(
+            handles,
+            labels,
+            frameon=False,
+            fontsize=FONT_PT - 1,
+            labelcolor=INK_SECONDARY,
+            loc="upper left",
+            bbox_to_anchor=(1.02, 1.0),
+        )
     _save(fig, path)
 
 
@@ -218,8 +260,9 @@ def plot_overlays(
 ) -> list[Path]:
     """Write one overlay per frame in ``frame_indices`` for one camera; return their paths.
 
-    ``frame_paths`` (the PNGs detection ran on), ``gt_uv`` (N, 2) and ``detections`` are
-    indexed by frame; only the sampled frames are read.
+    ``frame_paths`` (the PNGs detection ran on), ``gt_uv`` (N, 2) projected GT centres in pixels
+    (u, v; NaN behind the camera) and ``detections`` are indexed by frame; only the sampled
+    frames are read.
     """
     paths = []
     for k in frame_indices:
