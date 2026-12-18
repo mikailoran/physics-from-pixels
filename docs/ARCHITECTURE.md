@@ -136,7 +136,9 @@ Choices made where SPEC.md was ambiguous, contradictory, or not implementable as
   lists it at its exact version with a hand-verified permissive licence; entries for packages
   that are not installed UNKNOWNs fail the audit, so the allowlist cannot go stale.
 - The package table in `THIRD_PARTY_LICENSES.md` must match the installed environment (name,
-  version, declared licence); the test prints the expected rows when it does not.
+  version, declared licence); the test prints the expected rows when it does not. pip is pinned
+  in `requirements-dev.txt` for this reason: the audit lists it, and a venv's bundled pip
+  depends on the Python build.
 
 ### Tooling
 - Pre-commit hooks use `language: unsupported` (pre-commit 4's name for `system`) and take the

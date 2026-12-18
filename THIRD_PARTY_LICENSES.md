@@ -12,7 +12,9 @@ there is one, else the trove classifiers, else the free-text `License` field, as
 ## Installed packages
 
 Generated from `pip-licenses` (`--with-system --with-urls`), with the licence the audit
-reads. After any dependency change, `make licenses` fails and prints the updated table.
+reads. The table must match the installed environment, so `make check` expects a venv holding
+exactly `requirements.txt` and `requirements-dev.txt` (as `make install` creates it). After any
+dependency change, `make licenses` fails and prints the updated rows.
 
 | Package | Version | Licence | Source |
 |---|---|---|---|
@@ -80,10 +82,13 @@ dual. The audit checks each package's declared licence, so these are recorded he
 | scipy | libgfortran (`scipy.libs/libgfortran*.so`) | GPL-3.0-or-later WITH GCC-exception-3.1 | Same runtime library, dynamically linked. |
 | scipy | libquadmath (`scipy.libs/libquadmath*.so`) | LGPL-2.1-or-later | Unmodified, dynamically linked GCC support library. |
 | mujoco-core | Eigen | MPL-2.0 | Header-only, built with `EIGEN_MPL2_ONLY` (no LGPL parts); file-level copyleft on Eigen's own files only. |
-| mujoco-core | glslang | BSD-3-Clause, with GPL-3.0 (Bison exception) text for Bison-generated files | Part of MuJoCo's rendering stack, never used here (no OpenGL). Upstream states Bison is no longer used. |
+| mujoco-core | glslang | BSD-3-Clause, BSD-2-Clause, MIT, Apache-2.0, and GPL-3.0 with the Bison exception for Bison-generated files | Part of MuJoCo's rendering stack, never used here (no OpenGL). Upstream states Bison is no longer used. |
+| mujoco-core | Open Sans and Font Awesome fonts | OFL-1.1 | Font licence: fonts may be bundled; modified fonts stay under OFL. Used only by MuJoCo's UI. |
+| mujoco-core | SPIRV-Cross documentation, Font Awesome icons | CC-BY-4.0 | Attribution licence on non-code material. |
 | pillow, matplotlib | FreeType | FTL or GPL-2.0 (dual) | Used under the BSD-style FreeType License. |
+| matplotlib | Bundled fonts (three sets under OFL-1.1, BaKoMa, Bitstream Charter) | OFL-1.1, BaKoMa Fonts Licence, Bitstream-Charter | Font licences permitting redistribution of the unmodified fonts. |
 
-All other bundled components listed in those notices (OpenBLAS and LAPACK in numpy and scipy;
-Abseil, libccd, Qhull, TinyXML2, zlib and others in mujoco-core; OpenEXR in mitsuba; the image
-libraries in pillow, where liblzma is public domain and zstd BSD) are under permissive
-licences.
+The other bundled libraries listed in those notices use the permissive licences of the policy
+(BSD, MIT, Apache-2.0, zlib, Qhull, libpng, public domain, CC0). Examples: OpenBLAS and LAPACK
+in numpy and scipy; Abseil, libccd, Qhull, TinyXML2 and zlib in mujoco-core; OpenEXR in
+mitsuba; the image libraries in pillow, where liblzma is public domain and zstd BSD.

@@ -35,6 +35,7 @@ LICENSES_DOC = Path(__file__).parents[1] / "THIRD_PARTY_LICENSES.md"
 PACKAGES_HEADING = "## Installed packages"
 UNKNOWN_HEADING = "## Packages without a declared licence"
 TABLE_HEADER_ROWS = 2  # column names, then the |---| separator
+NAME_SEPARATORS = re.compile(r"[-_.]+")
 
 
 @dataclass(frozen=True)
@@ -93,16 +94,21 @@ def table_rows(markdown: str, heading: str) -> list[list[str]]:
     return rows[TABLE_HEADER_ROWS:]
 
 
+def normalise(name: str) -> str:
+    """Return a distribution name in PEP 503 form: ``Foo_Bar.baz`` becomes ``foo-bar-baz``."""
+    return NAME_SEPARATORS.sub("-", name).lower()
+
+
 def allowlist(markdown: str) -> dict[tuple[str, str], str]:
-    """Return ``{(name lower-cased, version): verified licence}`` for UNKNOWN packages."""
-    return {(r[0].lower(), r[1]): r[2] for r in table_rows(markdown, UNKNOWN_HEADING)}
+    """Return ``{(normalised name, version): verified licence}`` for UNKNOWN packages."""
+    return {(normalise(r[0]), r[1]): r[2] for r in table_rows(markdown, UNKNOWN_HEADING)}
 
 
 def effective_licence(package: PackageLicense, verified: Mapping[tuple[str, str], str]) -> str:
     """Return the declared licence, or the hand-verified one for an allowlisted UNKNOWN."""
     if package.declared != UNKNOWN:
         return package.declared
-    return verified.get((package.name.lower(), package.version), UNKNOWN)
+    return verified.get((normalise(package.name), package.version), UNKNOWN)
 
 
 def package_table(packages: list[PackageLicense]) -> str:
@@ -191,7 +197,7 @@ SAMPLE_DOC = f"""{PACKAGES_HEADING}
 
 | Package | Version | Verified licence | Checked against |
 |---|---|---|---|
-| Quiet-Pkg | 1.0 | MIT | LICENSE in sdist |
+| Quiet.Pkg | 1.0 | MIT | LICENSE in sdist |
 | bad-pkg | 2.0 | GPL-3.0-only | COPYING |
 
 ## Next section
@@ -216,7 +222,7 @@ def test_missing_section_is_an_error() -> None:
     ("package", "expected"),
     [
         (PackageLicense("numpy", "2.5.5", "BSD License"), "BSD License"),
-        (PackageLicense("quiet-pkg", "1.0", UNKNOWN), "MIT"),
+        (PackageLicense("quiet_pkg", "1.0", UNKNOWN), "MIT"),
         (PackageLicense("quiet-pkg", "1.1", UNKNOWN), UNKNOWN),
         (PackageLicense("other", "1.0", UNKNOWN), UNKNOWN),
         (PackageLicense("bad-pkg", "2.0", UNKNOWN), "GPL-3.0-only"),
@@ -241,7 +247,7 @@ def test_declared_licences_are_permissive(packages: list[PackageLicense], doc: s
 def test_allowlist_holds_only_installed_unknown_packages(
     packages: list[PackageLicense], doc: str
 ) -> None:
-    unknown = {(p.name.lower(), p.version) for p in packages if p.declared == UNKNOWN}
+    unknown = {(normalise(p.name), p.version) for p in packages if p.declared == UNKNOWN}
     stale = set(allowlist(doc)) - unknown
     assert not stale, f"{LICENSES_DOC.name} lists packages that are not installed UNKNOWNs: {stale}"
 
