@@ -55,19 +55,25 @@ def degrade_all(
 ) -> tuple[tuple[Path, ...], ...]:
     """Write a degraded copy of every frame to ``<degraded_dir>/<camera>/<frame name>``.
 
-    ``frame_paths`` lists the rendered PNGs as [camera][frame], cameras in config order (as in
-    `pfp.render.RenderOutcome`). ``degraded_dir`` is emptied first, so it holds only this run's
-    frames. With ``sensor.noise_sigma`` = 0 the PNGs are copied byte for byte. Returns the
+    ``frame_paths`` lists the rendered PNGs as [camera][frame], cameras in config order and
+    every frame in order from frame 0 (as in `pfp.render.RenderOutcome`), since the noise seed
+    follows the position. ``degraded_dir`` is emptied first, so it holds only this run's frames.
+    With ``sensor.noise_sigma`` = 0 the PNGs are checked, then copied byte for byte. Returns the
     degraded paths in the same layout.
 
     Raises
     ------
     ValueError
-        If ``frame_paths`` does not have one entry per configured camera.
+        If ``frame_paths`` does not have one entry per configured camera, if a source frame lies
+        inside ``degraded_dir``, or if a source frame is not a readable 8-bit RGB PNG.
     """
     cameras = config.cameras.cameras
     if len(frame_paths) != len(cameras):
         raise ValueError(f"expected frames for {len(cameras)} cameras, got {len(frame_paths)}")
+    target = degraded_dir.resolve()
+    inside = [str(p) for cam in frame_paths for p in cam if p.resolve().is_relative_to(target)]
+    if inside:
+        raise ValueError(f"{degraded_dir} would delete source frames, e.g. {inside[0]}")
     sigma = config.sensor.noise_sigma
     if degraded_dir.exists():
         shutil.rmtree(degraded_dir)
@@ -76,11 +82,12 @@ def degrade_all(
         paths = []
         for frame_index, src in enumerate(sources):
             dst = degraded_dir / cam.name / src.name
+            image = read_png(src)
             if sigma == 0:
                 atomic_write_bytes(dst, src.read_bytes())
             else:
                 rng = noise_rng(config.seed, cam_index, frame_index)
-                write_png(dst, add_noise(read_png(src), sigma, rng))
+                write_png(dst, add_noise(image, sigma, rng))
             paths.append(dst)
         out.append(tuple(paths))
     logger.info("Degraded %d frames (noise sigma %g)", sum(len(p) for p in out), sigma)

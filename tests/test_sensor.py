@@ -120,3 +120,18 @@ def test_degrade_all_needs_frames_for_every_camera(cfg: Config, tmp_path: Path) 
     frames = make_frames(cfg, tmp_path / "frames")
     with pytest.raises(ValueError, match="expected frames for 2 cameras, got 1"):
         degrade_all(cfg, frames[:1], tmp_path / "degraded")
+
+
+def test_degrade_all_refuses_to_delete_its_sources(cfg: Config, tmp_path: Path) -> None:
+    frames = make_frames(cfg, tmp_path / "frames")
+    for target in [tmp_path / "frames", tmp_path]:
+        with pytest.raises(ValueError, match="would delete source frames"):
+            degrade_all(cfg, frames, target)
+    assert all(p.is_file() for cam in frames for p in cam)
+
+
+def test_degrade_all_checks_frames_even_without_noise(cfg: Config, tmp_path: Path) -> None:
+    frames = make_frames(cfg, tmp_path / "frames")
+    frames[1][2].write_bytes(b"truncated")
+    with pytest.raises(ValueError, match="cannot read PNG"):
+        degrade_all(with_sigma(cfg, 0.0), frames, tmp_path / "degraded")
