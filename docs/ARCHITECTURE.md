@@ -1,5 +1,107 @@
 # Architecture
 
+Physics from Pixels runs one closed loop: simulate a toss, render it from calibrated cameras,
+degrade the images, measure the ball, identify its motion, and compare every estimate with the
+exact ground truth. The rendered output is a set of virtual experiments with exact ground
+truth, used to test this project's own classical estimation algorithms.
+
+## Modules
+
+| Module | Role | Writes files |
+|---|---|---|
+| `pfp/config.py` | YAML config to typed, validated dataclasses; `--quick` settings | no |
+| `pfp/cameras.py` | Pinhole camera model (K, R, t), projection, ray directions; Mitsuba sensor built from the same values and the consistency check against it | no |
+| `pfp/sim.py` | MuJoCo free-flight toss sampled at the frame times; `gt.json` cache | `gt.json` |
+| `pfp/render.py` | Mitsuba scene per frame, linear to sRGB, resumable `render_all` | `frames/` |
+| `pfp/sensor.py` | Seeded Gaussian noise in 8-bit units | `degraded/` |
+| `pfp/detect.py` | Colour membership mask, largest component, weighted centroid | no |
+| `pfp/triangulate.py` | Normalised DLT, then Levenberg–Marquardt refinement of reprojection error | no |
+| `pfp/identify.py` | Linear least-squares constant-acceleration fit: p0, v0, a, g | no |
+| `pfp/evaluate.py` | Metrics against ground truth and the SPEC §7.6 checks | no |
+| `pfp/report.py` | `summary.json`, trajectory figure, detection overlays | report files |
+| `pfp/manifest.py` | Config text and hash, versions, times, git commit | `manifest.json` |
+| `pfp/storage.py` | Atomic writes, PNG read/write, content keys | (helpers) |
+| `pfp/run_demo.py` | Command line: runs the stages in order, prints the summary | (via stages) |
+
+Computation is in pure functions; file I/O is confined to the modules marked above
+(SPEC §12.7).
+
+## Data flow
+
+```
+configs/<name>.yaml
+  │  read once, hashed                          manifest.json  ◄── versions, times, commit
+  ▼
+Config ──► sim.load_or_simulate ──► GroundTruth ─────────────────────────────┐  gt.json
+  │                                    │ positions (N, 3)                    │
+  │                                    ▼                                     │
+  │                         render.render_all ──► frames/<cam>/NNNNN.png      │
+  │                                    ▼                                     │
+  │                         sensor.degrade_all ──► degraded/<cam>/NNNNN.png   │
+  │                                    ▼                                     │
+  │                         detect.detect_ball ──► Detection per camera/frame │
+  │                                    ▼                                     │
+  │                       triangulate.triangulate ──► points (N, 3)          │
+  │                                    ▼                                     │
+  │                       identify.fit_ballistic ──► p0, v0, a, g            │
+  │                                    ▼                                     ▼
+  └─ cameras.camera_consistency_error ──► evaluate.evaluate ◄── ground truth
+                                             ▼
+                          summary.json, trajectory.png, overlays/
+```
+
+## Conventions (SPEC §5)
+
+- **World:** right-handed, z up, metres, seconds; gravity (0, 0, −9.81) m/s².
+- **Camera:** OpenCV frame (x right, y down, z forward); `x_cam = R · x_world + t`;
+  `K = [[f, 0, cx], [0, f, cy], [0, 0, 1]]`, square pixels, no distortion. Cameras are given
+  by position, look-at target, up vector, horizontal field of view and resolution.
+- **Pixels:** continuous coordinates with pixel centres at integers; the image spans
+  [−0.5, W − 0.5] × [−0.5, H − 0.5].
+- **Mitsuba:** the `perspective` sensor is built from the same config values (`fov_axis`
+  `x`, `look_at` transform). A pixel (u, v) maps to Mitsuba's normalised film position
+  ((u + 0.5) / W, (v + 0.5) / H); no axis flip is needed. This mapping was established by
+  test, not assumed: `tests/test_cameras.py` (SPEC §7.1) requires Mitsuba's rays to match
+  ours within 1e-5 rad (measured: under 1e-7 rad), and every run repeats the check.
+- **Time:** frame k is at t_k = k / fps; both cameras share a global shutter; no motion blur.
+
+## Output files
+
+A run writes to `runs/<name>` (`runs/<name>-quick` with `--quick`):
+
+| Path | Content |
+|---|---|
+| `gt.json` | `frame_times` (s), `positions` (m, world, one row per frame), `launch` position and velocity, `gravity`, `timestep`, `fps`, integrator, frame sampling, MuJoCo version, and the `cache_key` of its inputs |
+| `frames/<camera>/NNNNN.png` | Rendered 8-bit sRGB frames, five-digit frame index; `keys.json` maps each file to its content key |
+| `degraded/<camera>/NNNNN.png` | The same frames after the sensor model; detection reads these |
+| `summary.json` | Per-camera detection rate, detection error (px) and bias, reprojection RMS; 3D error RMS and max (mm); fitted `p0`, `v0`, `a` and the errors of `p0` (mm) and `v0` (mm/s); `g_est`, `g_true`, relative error; angle of `a` to −z; frames with the ball outside an image; camera ray error; every check (name, value, comparison, limit, passed) and the overall `passed`. Undefined values are `null` |
+| `trajectory.png` | x–z and y–z views of ground truth, triangulated points and fit, plus per-frame 3D error |
+| `overlays/overlay_<camera>_NNNNN.png` | Three frames per camera with the projected GT centre and the detected centre |
+| `manifest.json` | Config path, verbatim text and SHA-256; `quick`; seed; Mitsuba variant; Python and library versions; start and end times (UTC); git commit |
+
+## Resumable rendering
+
+Ground truth and frames are cached by content: each stores a SHA-256 key of exactly the inputs
+that affect it. A frame is rendered again only when its PNG is missing or its key differs.
+Keys are written after the PNG, and an old key is removed before its PNG is overwritten, so a
+run stopped at any point resumes where it left off. Stale frames and camera folders are
+removed. `--force` ignores both caches. Details are under "Stage caching" below.
+
+## Adding an experiment
+
+1. Copy `configs/toss_basic.yaml` to `configs/<new>.yaml` and give it a new `name`.
+2. Change the scene: ball, launch, simulation length, cameras (at least two, unique names),
+   rendering, sensor noise and detection settings. Every field is required; unknown or
+   duplicate fields are rejected, and units are in the comments of the default config.
+3. Run `python -m pfp.run_demo --config configs/<new>.yaml --quick` first, then without
+   `--quick`.
+
+The config is checked when loaded (ranges, camera geometry, at least three frames, the
+integration step within a frame period) and the toss when simulated (the ball must stay at
+least 1 cm above the ground). The ball must stay inside every image in every frame; frames
+where it does not are counted in `summary.json` and fail the run. Detection rejects a ball
+colour close to grey or to the background colour.
+
 ## Decisions and deviations from SPEC.md
 
 Choices made where SPEC.md was ambiguous, contradictory, or not implementable as written.
