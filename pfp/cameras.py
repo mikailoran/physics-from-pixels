@@ -4,12 +4,17 @@ Camera frame: x right, y down, z forward (optical axis). Extrinsics map world to
 ``x_cam = R @ x_world + t``. Pixel coordinates are continuous with pixel centres at integer
 values: pixel (0, 0) is centred on (0.0, 0.0) and the image spans [-0.5, W - 0.5] x
 [-0.5, H - 0.5]. No lens distortion.
+
+The Mitsuba sensor is built from the same config values. Its film position (x, y) in [0, 1]^2
+maps to our pixels as ``u = x * W - 0.5``, ``v = y * H - 0.5`` (no axis flip); the camera
+consistency test (SPEC §7.1) checks this mapping against Mitsuba's own rays.
 """
 
 from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 import numpy.typing as npt
@@ -103,3 +108,112 @@ class Camera:
         d_cam = np.linalg.solve(self.K, homogeneous.T).T
         d_world = d_cam @ self.R
         return d_world / np.linalg.norm(d_world, axis=1, keepdims=True)
+
+
+MAX_SEED = 2**32 - 1  # Mitsuba samplers take 32-bit unsigned seeds
+
+
+def _mitsuba() -> Any:
+    """Import Mitsuba and return the module, checking that a variant is set.
+
+    Raises
+    ------
+    RuntimeError
+        If no Mitsuba variant is set.
+    """
+    import mitsuba as mi
+
+    if mi.variant() is None:
+        raise RuntimeError("no Mitsuba variant is set")
+    return mi
+
+
+def pixel_to_film(pixels: npt.ArrayLike, resolution: tuple[int, int]) -> FloatArray:
+    """Map (N, 2) pixel coordinates (u, v) to Mitsuba normalised film positions in [0, 1]^2."""
+    width, height = resolution
+    uv = np.atleast_2d(np.asarray(pixels, dtype=np.float64))
+    return (uv + 0.5) / np.array([width, height], dtype=np.float64)
+
+
+def to_mitsuba_sensor_dict(
+    cfg: CameraConfig, resolution: tuple[int, int], *, spp: int = 1, seed: int = 0
+) -> dict[str, Any]:
+    """Build a Mitsuba ``perspective`` sensor dict from the same values as `Camera.from_config`.
+
+    The film is linear RGBA with a box filter, so each pixel integrates over its own square;
+    alpha is geometry coverage when the integrator hides emitters. ``seed`` must fit in 32 bits.
+
+    Raises
+    ------
+    RuntimeError
+        If no Mitsuba variant is set.
+    ValueError
+        If ``seed`` is outside [0, 2**32 - 1].
+    """
+    mi = _mitsuba()
+    if not 0 <= seed <= MAX_SEED:
+        raise ValueError(f"seed must be in [0, {MAX_SEED}], got {seed}")
+    width, height = resolution
+    to_world = mi.ScalarTransform4f().look_at(
+        origin=list(cfg.position), target=list(cfg.look_at), up=list(cfg.up)
+    )
+    return {
+        "type": "perspective",
+        "fov": cfg.fov_deg,
+        "fov_axis": "x",
+        "to_world": to_world,
+        "film": {
+            "type": "hdrfilm",
+            "width": width,
+            "height": height,
+            "rfilter": {"type": "box"},
+            "pixel_format": "rgba",
+        },
+        "sampler": {"type": "independent", "sample_count": spp, "seed": seed},
+    }
+
+
+def mitsuba_ray_directions(
+    cfg: CameraConfig, resolution: tuple[int, int], pixels: npt.ArrayLike
+) -> FloatArray:
+    """Return (N, 3) unit world directions of the rays Mitsuba traces through (N, 2) pixels.
+
+    Raises
+    ------
+    RuntimeError
+        If no Mitsuba variant is set.
+    """
+    mi = _mitsuba()
+    sensor = mi.load_dict(to_mitsuba_sensor_dict(cfg, resolution))
+    film = pixel_to_film(pixels, resolution)
+    centre = mi.Point2f(0.5, 0.5)
+    if mi.variant().startswith("scalar"):
+        rays = [sensor.sample_ray(0.0, 0.5, mi.Point2f(x, y), centre)[0] for x, y in film]
+        dirs = np.array([[r.d.x, r.d.y, r.d.z] for r in rays], dtype=np.float64)
+    else:
+        ray, _ = sensor.sample_ray(0.0, 0.5, mi.Point2f(film[:, 0], film[:, 1]), centre)
+        dirs = np.column_stack([np.array(c, dtype=np.float64) for c in (ray.d.x, ray.d.y, ray.d.z)])
+    return dirs / np.linalg.norm(dirs, axis=1, keepdims=True)
+
+
+def camera_consistency_error(
+    cfg: CameraConfig, resolution: tuple[int, int], grid: int = 9
+) -> float:
+    """Largest angle (rad) between our and Mitsuba's ray through a grid x grid set of pixels.
+
+    The grid spans the whole image, edges included.
+
+    Raises
+    ------
+    RuntimeError
+        If no Mitsuba variant is set.
+    """
+    width, height = resolution
+    us, vs = np.meshgrid(
+        np.linspace(-0.5, width - 0.5, grid), np.linspace(-0.5, height - 0.5, grid)
+    )
+    pixels = np.column_stack([us.ravel(), vs.ravel()])
+    ours = Camera.from_config(cfg, resolution).ray_directions(pixels)
+    theirs = mitsuba_ray_directions(cfg, resolution, pixels)
+    cross = np.linalg.norm(np.cross(ours, theirs), axis=1)
+    return float(np.max(np.arctan2(cross, np.sum(ours * theirs, axis=1))))
