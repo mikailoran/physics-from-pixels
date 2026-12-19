@@ -9,7 +9,7 @@ all channels alike, so it barely changes membership.
 Pixels with membership >= `MASK_THRESHOLD` are labelled with `scipy.ndimage.label`; the largest
 component with at least ``detect.min_area_px`` pixels is the ball. Its centre is the
 membership-weighted mean of pixel coordinates over the component grown by `EDGE_DILATION_PX`,
-in our pixel convention (SPEC §5.2: x right, y down, pixel centres at integers). A ball whose
+in our pixel convention (x right, y down, pixel centres at integers). A ball whose
 grown region reaches the image border is reported missing: its visible part would bias the
 centre inward.
 """
@@ -39,7 +39,7 @@ _NEUTRAL = np.full(3, 1.0 / 3.0)  # chromaticity of grey
 
 @dataclass(frozen=True)
 class Detection:
-    """Ball measurement in one image, in pixels (SPEC §5.2 convention).
+    """Ball measurement in one image, in pixels (x right, y down, centres at integers).
 
     Test ``found`` rather than comparing with `MISSING`: NaN fields never compare equal.
     """

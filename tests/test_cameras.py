@@ -90,7 +90,7 @@ def test_center_is_configured_position() -> None:
 
 @pytest.mark.parametrize("cam", CAMERAS)
 def test_points_along_rays_project_to_origin_pixel(cam: Camera) -> None:
-    """SPEC §7.1: project of points along a ray returns the originating pixel within 1e-6 px."""
+    """Projecting points along a ray returns the originating pixel within 1e-6 px."""
     pixels = pixel_grid(cam)
     rays = cam.ray_directions(pixels)
     for depth in (0.1, 1.0, 5.0, 50.0):
@@ -168,7 +168,7 @@ RESOLUTIONS = [(640, 480), (321, 179)]
 def test_mitsuba_rays_match_camera_model(
     variant: str, resolution: tuple[int, int], cfg: CameraConfig
 ) -> None:
-    """SPEC §7.1: Mitsuba's ray through each pixel matches ours within 1e-5 rad."""
+    """Mitsuba's ray through each pixel matches ours within 1e-5 rad."""
     use_variant(variant)
     assert camera_consistency_error(cfg, resolution) < 1e-5
 

@@ -1,7 +1,7 @@
 """Score a run's measurements and identified dynamics against the exact ground truth.
 
-Computes the metrics of SPEC §6.9 and the acceptance checks of SPEC §7.6, plus the check that
-the ball stays fully inside both images (SPEC §7.5). `summary_to_json` gives the content of
+Computes the error metrics and the acceptance checks, including the check that the ball stays
+fully inside every image. `summary_to_json` gives the content of
 ``summary.json``; non-finite values are written as null.
 """
 
@@ -26,11 +26,11 @@ from pfp.triangulate import Triangulation
 
 FloatArray = npt.NDArray[np.float64]
 
-MAX_CAMERA_RAY_ERROR_RAD = 1e-5  #: SPEC §7.1: our rays vs Mitsuba's
-MIN_DETECTION_RATE = 1.0  #: SPEC §7.6: every frame detected in every camera
-MAX_POSITION_RMS_MM = 5.0  #: SPEC §7.6: 3D RMS error
-MAX_G_REL_ERROR_PCT = 2.0  #: SPEC §7.6: relative error of g
-MAX_ANGLE_TO_DOWN_DEG = 1.0  #: SPEC §7.6: angle between a and -z
+MAX_CAMERA_RAY_ERROR_RAD = 1e-5  #: our rays vs Mitsuba's
+MIN_DETECTION_RATE = 1.0  #: every frame detected in every camera
+MAX_POSITION_RMS_MM = 5.0  #: 3D RMS error
+MAX_G_REL_ERROR_PCT = 2.0  #: relative error of g
+MAX_ANGLE_TO_DOWN_DEG = 1.0  #: angle between a and -z
 M_TO_MM = 1000.0  #: millimetres per metre
 _PIXEL_EDGE = 0.5  # pixel centres are integers, so the image spans -0.5 .. W - 0.5
 
@@ -153,7 +153,7 @@ def evaluate(
     fit: BallisticFit,
     camera_ray_error_rad: float,
 ) -> Summary:
-    """Compare the run's measurements and fit with the ground truth and apply SPEC §7.6.
+    """Compare the run's measurements and fit with the ground truth and apply the checks.
 
     ``detections`` is [camera][frame], cameras in the order of ``cameras``, one entry per GT
     frame. ``camera_ray_error_rad`` is the largest `pfp.cameras.camera_consistency_error`.

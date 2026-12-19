@@ -15,7 +15,7 @@ def parabola(t: np.ndarray, a: np.ndarray = A) -> np.ndarray:
 
 
 def test_exact_samples_recover_the_motion() -> None:
-    # SPEC 7.3: exact parabola samples give a within 1e-9 relative.
+    # Exact parabola samples give a within 1e-9 relative.
     fit = fit_ballistic(TIMES, parabola(TIMES))
     assert np.linalg.norm(fit.a - A) / np.linalg.norm(A) < 1e-9
     np.testing.assert_allclose(fit.p0, P0, atol=1e-10)
@@ -35,7 +35,7 @@ def test_angle_to_down_and_fitted_positions() -> None:
 
 @pytest.mark.parametrize("sigma", [0.001, 0.004])
 def test_noise_error_matches_least_squares_theory(sigma: float) -> None:
-    # SPEC 7.3: with Gaussian noise, the spread of a matches sigma * sqrt((X^T X)^-1)_aa.
+    # With Gaussian noise, the spread of a matches sigma * sqrt((X^T X)^-1)_aa.
     design = np.column_stack([np.ones_like(TIMES), TIMES, 0.5 * TIMES**2])
     expected_std = sigma * np.sqrt(np.linalg.inv(design.T @ design)[2, 2])
     rng = np.random.default_rng(int(sigma * 1e6))

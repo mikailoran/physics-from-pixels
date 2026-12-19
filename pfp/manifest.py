@@ -1,4 +1,4 @@
-"""Record what a run used, so it can be reproduced: the ``manifest.json`` file (SPEC §6.11).
+"""Record what a run used, so it can be reproduced: the ``manifest.json`` file.
 
 The manifest holds the config file verbatim with its SHA-256, the seed, whether ``--quick``
 overrode the config, the Mitsuba variant, the Python and library versions, the run's start and

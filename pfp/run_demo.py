@@ -1,4 +1,4 @@
-"""Command-line entry point: run the whole closed loop on one experiment config (SPEC §6.12).
+"""Command-line entry point: run the whole closed loop on one experiment config.
 
 ``python -m pfp.run_demo --config configs/toss_basic.yaml`` simulates, renders, degrades,
 detects, triangulates, fits and evaluates, writes the report and manifest to the output folder,
@@ -45,7 +45,7 @@ TRAJECTORY_FILE = "trajectory.png"
 MANIFEST_FILE = "manifest.json"
 OVERLAY_GLOB = "overlay_*.png"  #: matches `pfp.report.overlay_name`
 EXIT_PASSED = 0
-EXIT_FAILED = 1  #: an acceptance check (SPEC §7.6) failed
+EXIT_FAILED = 1  #: an acceptance check failed
 EXIT_ERROR = 2  #: the run could not complete
 
 FloatArray = npt.NDArray[np.float64]
@@ -176,7 +176,7 @@ def format_summary(summary: Summary, out_dir: Path) -> str:
 
 
 def _parser() -> argparse.ArgumentParser:
-    """Build the command-line parser (SPEC §6.12)."""
+    """Build the command-line parser."""
     parser = argparse.ArgumentParser(
         prog="python -m pfp.run_demo", description="Run one virtual experiment end to end."
     )

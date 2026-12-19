@@ -1,4 +1,4 @@
-# Runtime dependencies, exact pins (SPEC.md §3; deviations in docs/ARCHITECTURE.md).
+# Runtime dependencies, exact pins (choices explained in docs/ARCHITECTURE.md).
 matplotlib==3.11.2
 mitsuba==3.9.1
 mujoco-core==4.2.0

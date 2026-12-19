@@ -1,4 +1,4 @@
-"""End-to-end test (SPEC §7.5): the whole closed loop in ``--quick`` mode in a temp folder."""
+"""End-to-end test: the whole closed loop in ``--quick`` mode in a temp folder."""
 
 import json
 import shutil
@@ -12,7 +12,7 @@ from pfp.config import apply_quick, load_config
 from pfp.report import overlay_name, sample_frames
 
 DEFAULT_CONFIG = Path(__file__).parents[1] / "configs" / "toss_basic.yaml"
-MAX_G_REL_ERROR_PCT = 2.0  #: SPEC §7.5, pinned here so a looser evaluate threshold cannot pass
+MAX_G_REL_ERROR_PCT = 2.0  #: pinned here so a looser evaluate threshold cannot pass
 
 pytestmark = pytest.mark.render
 
