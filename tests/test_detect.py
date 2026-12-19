@@ -122,7 +122,7 @@ def test_missing_when_no_ball_or_too_small(cfg: Config) -> None:
 
 @pytest.mark.render
 def test_detection_on_rendered_frames_within_half_pixel(cfg: Config) -> None:
-    # SPEC 7.4: low resolution and spp (quick mode), with the configured sensor noise.
+    # Low resolution and spp (quick mode), with the configured sensor noise.
     quick = apply_quick(cfg)
     select_variant(quick.render.variants)
     gt = simulate(quick)

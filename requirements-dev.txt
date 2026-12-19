@@ -1,4 +1,4 @@
-# Development tools, exact pins (SPEC.md §12; deviations in docs/ARCHITECTURE.md).
+# Development tools, exact pins (choices explained in docs/ARCHITECTURE.md).
 mypy==1.15.0
 pip-licenses==6.0.2
 pre-commit==4.7.0

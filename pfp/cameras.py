@@ -7,7 +7,7 @@ values: pixel (0, 0) is centred on (0.0, 0.0) and the image spans [-0.5, W - 0.5
 
 The Mitsuba sensor is built from the same config values. Its film position (x, y) in [0, 1]^2
 maps to our pixels as ``u = x * W - 0.5``, ``v = y * H - 0.5`` (no axis flip); the camera
-consistency test (SPEC §7.1) checks this mapping against Mitsuba's own rays.
+consistency test (``tests/test_cameras.py``) checks this mapping against Mitsuba's own rays.
 """
 
 from __future__ import annotations

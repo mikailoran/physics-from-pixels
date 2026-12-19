@@ -1,4 +1,4 @@
-"""Licence audit of the installed environment (SPEC §7.7).
+"""Licence audit of the installed environment.
 
 Each package's *declared* licence is taken from, in order: its SPDX licence expression, its
 trove classifiers, its free-text ``License`` metadata field. Every part of it must belong to a

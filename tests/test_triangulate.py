@@ -30,7 +30,7 @@ def project_all(cameras: list[Camera], points: np.ndarray) -> np.ndarray:
 
 @pytest.mark.parametrize("refine", [False, True])
 def test_exact_projections_triangulate_back(cameras: list[Camera], refine: bool) -> None:
-    # SPEC 7.2: exact synthetic projections give the points back within 1e-6 m.
+    # Exact synthetic projections give the points back within 1e-6 m.
     points = random_points(200)
     result = triangulate(cameras, project_all(cameras, points), refine=refine)
     assert np.abs(result.points - points).max() < 1e-6

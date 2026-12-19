@@ -2,7 +2,7 @@
 
 Figures use matplotlib's object API (no pyplot state) and are written atomically. Colours
 follow one rule across figures: ground truth is blue, measurements orange, the fitted model
-aqua. Overlay images use our pixel convention (SPEC §5.2): pixel centres at integers.
+aqua. Overlay images use our pixel convention: pixel centres at integers.
 """
 
 from __future__ import annotations
