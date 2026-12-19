@@ -11,7 +11,7 @@ cameras, 52 frames). The full output goes to `runs/toss_basic/`, which is not co
 
 ## Results
 
-| Measure | Value | Acceptance limit (SPEC §7.6) |
+| Measure | Value | Acceptance limit |
 |---|---|---|
 | Camera rays, our model vs Mitsuba | 5.7e-8 rad | < 1e-5 rad |
 | Detection rate | 100% in both cameras | 100% |
